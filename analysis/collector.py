@@ -12,11 +12,17 @@ from datetime import datetime, timezone
 import json
 import sys
 
+if __package__:
+    from .root_cause import analyze_rows
+else:
+    from root_cause import analyze_rows
+
 REQUIRED = ("type", "related_objects", "key_metrics", "suspected_root_cause",
             "evidence_chain", "recommendation")
 
 
 def collect(lines):
+    lines = list(lines)
     counts = Counter()
     by_pid = Counter()
     anomalies = []
@@ -29,11 +35,15 @@ def collect(lines):
             row = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"line {number}: invalid JSON: {exc}") from exc
+        if not isinstance(row, dict):
+            raise ValueError(f"line {number}: expected JSON object")
         scene = row.get("scene", "unknown")
         counts[scene] += 1
         if "pid" in row:
             by_pid[(scene, row["pid"])] += 1
         window = row.get("window", {})
+        if not isinstance(window, dict):
+            raise ValueError(f"line {number}: window must be an object")
         if "start" in window and "end" in window:
             starts.append(window["start"])
             ends.append(window["end"])
@@ -41,8 +51,12 @@ def collect(lines):
             missing = [key for key in REQUIRED if key not in row]
             if missing:
                 raise ValueError(f"line {number}: diagnosis missing {missing}")
+            if not isinstance(row["key_metrics"], dict):
+                raise ValueError(f"line {number}: key_metrics must be an object")
             anomaly = {key: row[key] for key in REQUIRED}
             anomaly["confidence"] = 1.0  # exact rule match, not a calibrated probability
+            anomaly["confidence_scope"] = "loader_rule_match_not_root_cause_probability"
+            anomaly["window"] = window
             anomalies.append(anomaly)
     now = datetime.now(timezone.utc).isoformat()
     return {
@@ -50,6 +64,7 @@ def collect(lines):
         "window": {"start": min(starts, default=now),
                    "end": max(ends, default=now)},
         "anomalies": anomalies,
+        "root_cause_analysis": analyze_rows(lines),
         "event_counts": dict(counts),
         "top_processes": {
             f"{scene}/pid{pid}": n
