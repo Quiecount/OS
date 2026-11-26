@@ -11,19 +11,99 @@
     "tests/scripts/validation/check_negative_truth.py": "ae3cbc774b872c2416567f3f62c4d48bf14be3459278a7013ac0f43a03575030",
     "tests/scripts/validation/negative_reference.py": "5b4f5de64c100a57ab5ff4105a5681e0bc641d9152b535e206ffda0212616613",
     "src/analyzer/scenarios/cpu/config/cpu_rules.conf": "476e1c6bb52fcfeef5722bf1ef274ca8dd9c56e3d31508b7494b954710d997b0",
-    "src/analyzer/scenarios/syscall/config/syscall_rules.conf": "9241adbdd277364d4468d946cb293f83a611a71058cc4c012b05f41f766318ea"
+    "src/analyzer/scenarios/syscall/config/syscall_rules.conf": "9241adbdd277364d4468d946cb293f83a611a71058cc4c012b05f41f766318ea",
+    "tests/workloads/lock_workload.c": "4785f7384c317bdc7e98c0aa3ec03fad9e8cff095623d96643d02b7d6a6f3e7b"
   },
   "cases": {
-    "C-01": {"scene": "cpu", "reference_type": "CPU_HIGH_USAGE", "expected": "CPU_HOG", "positive": true},
-    "C-03": {"scene": "cpu", "reference_type": "CPU_SCHED_LATENCY", "expected": "SCHED_DELAY", "positive": true},
-    "C-06": {"scene": "cpu", "reference_type": "CPU_HIGH_USAGE", "forbidden": ["CPU_HOG"], "positive": false},
-    "S-02": {"scene": "syscall", "reference_type": "SYSCALL_FREQUENCY_HOTSPOT", "expected": "SYSCALL_HOTSPOT", "syscall_id": 39, "positive": true},
-    "S-04": {"scene": "syscall", "reference_type": "SYSCALL_LATENCY_HOTSPOT", "expected": "SYSCALL_SLOW", "syscall_id": 0, "positive": true},
-    "S-06": {"scene": "syscall", "reference_type": "SYSCALL_FREQUENCY_HOTSPOT", "expected": "SYSCALL_HOTSPOT", "syscall_id": 39, "positive": true, "forbidden": ["SYSCALL_SLOW"]},
-    "S-08": {"scene": "syscall", "reference_type": "SYSCALL_FREQUENCY_HOTSPOT", "forbidden": ["SYSCALL_HOTSPOT"], "positive": false},
-    "S-09": {"scene": "syscall", "reference_type": "transient-retry", "forbidden": ["SYSCALL_HOTSPOT", "SYSCALL_SLOW"], "positive": false},
-    "S-03": {"scene": "syscall", "reference_type": "SYSCALL_ERROR_STORM", "unsupported": "尚未采集返回值并实现错误风暴诊断；运行负载只作观测"},
-    "C-05": {"scene": "cpu", "reference_type": "CPU_THREAD_CONTENTION", "unsupported": "尚无线程竞争诊断类型；不将调度告警冒充此类型"},
-    "C-07": {"scene": "cpu", "reference_type": "CONTEXT_SWITCH_STORM", "unsupported": "尚无上下文切换风暴诊断；未运行其专用测试盘负载"}
+    "C-01": {
+      "scene": "cpu",
+      "reference_type": "CPU_HIGH_USAGE",
+      "expected": "CPU_HOG",
+      "positive": true
+    },
+    "C-03": {
+      "scene": "cpu",
+      "reference_type": "CPU_SCHED_LATENCY",
+      "expected": "SCHED_DELAY",
+      "positive": true
+    },
+    "C-06": {
+      "scene": "cpu",
+      "reference_type": "CPU_HIGH_USAGE",
+      "forbidden": [
+        "CPU_HOG",
+        "CPU_THREAD_CONTENTION"
+      ],
+      "positive": false
+    },
+    "S-02": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_FREQUENCY_HOTSPOT",
+      "expected": "SYSCALL_HOTSPOT",
+      "syscall_id": 39,
+      "positive": true
+    },
+    "S-04": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_LATENCY_HOTSPOT",
+      "expected": "SYSCALL_SLOW",
+      "syscall_id": 0,
+      "positive": true
+    },
+    "S-06": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_FREQUENCY_HOTSPOT",
+      "expected": "SYSCALL_HOTSPOT",
+      "syscall_id": 39,
+      "positive": true,
+      "forbidden": [
+        "SYSCALL_SLOW"
+      ]
+    },
+    "S-08": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_FREQUENCY_HOTSPOT",
+      "forbidden": [
+        "SYSCALL_HOTSPOT",
+        "SYSCALL_ERROR_STORM"
+      ],
+      "positive": false
+    },
+    "S-09": {
+      "scene": "syscall",
+      "reference_type": "transient-retry",
+      "forbidden": [
+        "SYSCALL_HOTSPOT",
+        "SYSCALL_SLOW",
+        "SYSCALL_ERROR_STORM"
+      ],
+      "positive": false
+    },
+    "S-03": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_ERROR_STORM",
+      "expected": "SYSCALL_ERROR_STORM",
+      "syscall_id": 257,
+      "positive": true
+    },
+    "C-05": {
+      "scene": "cpu",
+      "reference_type": "CPU_THREAD_CONTENTION",
+      "expected": "CPU_THREAD_CONTENTION",
+      "positive": true
+    },
+    "C-07": {
+      "scene": "cpu",
+      "reference_type": "CONTEXT_SWITCH_STORM",
+      "unsupported": "尚无上下文切换风暴诊断；未运行其专用测试盘负载"
+    },
+    "C05-N": {
+      "scene": "cpu",
+      "reference_type": "L-02 workload used as CPU contention negative",
+      "forbidden": [
+        "CPU_THREAD_CONTENTION"
+      ],
+      "positive": false
+    }
   }
 }

@@ -21,7 +21,7 @@ from reference_case_checks import judge
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT/"tests/reference-case-manifest.json"
-ORDER = ("S-02", "S-04", "S-06", "S-08", "S-09", "C-01", "C-03", "C-06", "S-03")
+ORDER = ("S-03", "C-05", "C05-N", "S-09", "S-02", "S-04", "S-06", "S-08", "C-01", "C-03", "C-06")
 
 
 def read_json(path):
@@ -43,7 +43,11 @@ def main():
     parser.add_argument("--reference-root", type=Path, required=True)
     parser.add_argument("--rounds", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--duration", type=int, choices=range(30, 121), default=30)
+    parser.add_argument("--cases", default=",".join(ORDER), help="comma-separated subset")
     args = parser.parse_args()
+    selected = args.cases.split(",")
+    if len(set(selected)) != len(selected) or any(c not in ORDER for c in selected):
+        parser.error("--cases requires unique supported case IDs")
     if os.geteuid() != 0:
         parser.error("requires sudo/root to load OUR eBPF programs")
     if platform.machine() != "x86_64":
@@ -84,6 +88,8 @@ def main():
             subprocess.run(["which", tool], check=True, stdout=subprocess.DEVNULL)
         binary = out/"reference-syscall-workload"
         subprocess.run(["cc", "-O2", "-pthread", str(ref/"tests/workloads/syscall_workload.c"), "-o", str(binary)], check=True)
+        lock_binary = out/"reference-lock-workload"
+        subprocess.run(["cc", "-O2", "-pthread", str(ref/"tests/workloads/lock_workload.c"), "-o", str(lock_binary)], check=True)
         report["binary_sha256"] = {scene: hashlib.sha256((ROOT/"build"/name).read_bytes()).hexdigest()
                                     for scene, name in (("cpu", "cpu_hog"), ("syscall", "syscall_hotspot"))}
         report["own_source_sha256"] = {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
@@ -91,7 +97,7 @@ def main():
                          "src/loader/cpu_hog.c", "src/loader/syscall_hotspot.c", "tests/run-reference-cases.py",
                          "tests/reference_case_checks.py", "tests/reference-case-manifest.json")}
         for round_no in range(args.rounds):
-            for case in ORDER:
+            for case in selected:
                 label = f"{case}-round-{round_no+1}"
                 report["active_case"] = label
                 save()
@@ -128,6 +134,12 @@ def main():
                             if case == "S-08":
                                 command = [sys.executable, str(validation/"negative_reference.py"),
                                     "--output", str(folder/"negative-reference.json"), "--", *command]
+                        elif case in ("C-05", "C05-N"):
+                            command = [str(lock_binary), "--mode", "shared" if case == "C-05" else "sharded",
+                                "--threads", "96" if case == "C-05" else "8", "--duration", str(args.duration),
+                                "--hold-us", "2000" if case == "C-05" else "200", "--locks", "1" if case == "C-05" else "64",
+                                "--timeout-ms", "100", "--yielders", "8" if case == "C-05" else "0",
+                                "--burners", "2" if case == "C-05" else "0", "--burn-cpu", "1", "--truth", str(truth)]
                         elif case == "C-01":
                             workers = os.cpu_count()-1
                             command = [sys.executable, str(validation/"capture_cpu_truth.py"), "--truth", str(truth),
@@ -176,6 +188,19 @@ def main():
                             "--output", str(folder/"truth-gate.json")], capture_output=True, text=True)
                         gate = read_json(folder/"truth-gate.json")
                         valid = raw.returncode == 0 and gate["truth_valid"]
+                    elif case in ("C-05", "C05-N"):
+                        duration = (t["ended_monotonic_ns"]-t["started_monotonic_ns"])/1e9
+                        if case == "C-05":
+                            # Same independent workload gate as the reference C-05 runner.
+                            conditions = {"futex_wait": t["waits_over_1us"] > 0 and t["average_wait_ns"] >= 50000,
+                                          "voluntary_switch_rate": t["voluntary_switches"]/duration >= 750,
+                                          "involuntary_switch_rate": t["involuntary_switches"]/duration >= 50}
+                        else:
+                            conditions = {"sharded_recipe": t["mode"] == "sharded", "actual_operations": t["operations"] > 0,
+                                          "low_application_mutex_wait": 0 <= t["average_wait_ns"] < 50000,
+                                          "threads_observed": len(set(t["tids"])) >= 2}
+                        gate = {"conditions": conditions, "scope": "C05-N uses reference sharded workload, CPU contention label only" if case == "C05-N" else "reference C-05 workload oracle"}
+                        valid = all(conditions.values())
                     elif case == "S-09":
                         gate = {"scope": "adapter gate; original S-09 runner only asserts absence",
                                 "valid_pid": t.get("pid", 0)>0, "observed_errors": t.get("errors", 0)>0,
@@ -212,7 +237,7 @@ def main():
                 report["counts"] = dict(Counter(c["status"] for c in report["cases"]))
                 save()
                 print(label+" "+record["status"], flush=True)
-        for case in ("C-05", "C-07"):
+        for case in ("C-07",):
             report["cases"].append({"case_id": case, "status": "UNSUPPORTED", "executed": False,
                                     "reason": spec["cases"][case]["unsupported"]})
         report["execution"] = "completed"
