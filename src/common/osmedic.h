@@ -52,6 +52,7 @@ struct syscall_stats {
     unsigned long long buckets[OSMEDIC_HIST_SLOTS];
     unsigned int uid;
     char comm[OSMEDIC_COMM_LEN];
+    unsigned long long errors;
 };
 
 struct sched_running {
@@ -73,6 +74,9 @@ struct cpu_stats {
     unsigned long long runq_buckets[OSMEDIC_RUNQ_SLOTS];
     unsigned int uid;
     char comm[OSMEDIC_COMM_LEN];
+    unsigned long long voluntary_switches, involuntary_switches;
+    unsigned long long futex_wait_samples, futex_wait_ns;
+    unsigned long long futex_wait_tid1, futex_wait_tid2;
 };
 
 #endif

@@ -13,6 +13,7 @@
 #include <bpf/libbpf.h>
 #include "monitor_util.h"
 #include "osmedic.h"
+#include "extended_rules.h"
 #include "syscall_hotspot.skel.h"
 
 #define MAX_ROWS 4096
@@ -137,6 +138,7 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
                 memcpy(to->comm, from->comm, sizeof(to->comm));
                 to->calls += from->calls;
                 to->total_ns += from->total_ns;
+                to->errors += from->errors;
                 for (unsigned int j = 0; j < OSMEDIC_HIST_SLOTS; ++j)
                     to->buckets[j] += from->buckets[j];
             }
@@ -159,6 +161,17 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
         r->value.comm[OSMEDIC_COMM_LEN - 1] = '\0';
         if (!expected_wait(r->key.syscall_id) && r->value.calls >= slow_min_samples && mean_us > slow_us)
             emit_slow(out, r, mean_us, p99, start, end);
+        if (!expected_wait(r->key.syscall_id) && syscall_error_storm(r->value.calls, r->value.errors)) {
+            fprintf(out, "{\"scene\":\"syscall\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
+                    (unsigned long long)ts_ns, r->key.pid, r->value.uid);
+            monitor_json_string(out, r->value.comm);
+            fprintf(out, ",\"id\":%u,\"schema_version\":1,\"event\":\"diagnosis\",\"type\":\"SYSCALL_ERROR_STORM\",\"window\":{\"start\":", r->key.syscall_id);
+            monitor_json_string(out, start); fputs(",\"end\":", out); monitor_json_string(out, end);
+            fprintf(out, "},\"related_objects\":[{\"kind\":\"process\",\"pid\":%u},{\"kind\":\"syscall\",\"id\":%u}],\"key_metrics\":{\"calls\":%llu,\"errors\":%llu,\"error_ratio\":%.6f,\"minimum_calls\":50,\"error_ratio_threshold\":0.30},",
+                    r->key.pid, r->key.syscall_id, r->value.calls, r->value.errors,
+                    (double)r->value.errors/r->value.calls);
+            fputs("\"suspected_root_cause\":\"同一系统调用连续返回错误\",\"evidence_chain\":[\"sys_exit 返回用户可见错误\",\"完成调用至少 50 次且错误比例至少 30%\"],\"recommendation\":[\"检查失败调用参数、资源状态和重试退避\"]}\n", out);
+        }
         if (i >= top) continue;
         fprintf(out, "{\"scene\":\"syscall\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
                 (unsigned long long)ts_ns, r->key.pid, r->value.uid);
@@ -179,6 +192,8 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
                 fprintf(out, "%s%llu", j ? "," : "", r->value.buckets[j]);
             fputc(']', out);
         }
+        fprintf(out, ",\"errors\":%llu,\"error_ratio\":%.6f", r->value.errors,
+                r->value.calls ? (double)r->value.errors/r->value.calls : 0);
         fputs("}\n", out);
         if (rate < min_rate || rate < baseline_rate * 10.0)
             continue;

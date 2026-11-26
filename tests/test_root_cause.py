@@ -17,8 +17,12 @@ def row(kind="CPU_HOG", pid=123):
                         "threshold_ns": 5000000, "baseline_p99_ns": 1000000},
         "SYSCALL_HOTSPOT": {"calls_per_sec": 11000, "baseline_calls_per_sec": 1000},
         "SYSCALL_SLOW": {"mean_us": 11000, "threshold_us": 10000, "samples": 20},
+        "SYSCALL_ERROR_STORM": {"calls": 2000, "errors": 2000, "error_ratio": 1},
+        "CPU_THREAD_CONTENTION": {"futex_wait_samples": 30, "futex_wait_mean_ns": 100000,
+                                  "waiter_tid1": 10, "waiter_tid2": 11,
+                                  "voluntary_switches_per_s": 1000, "involuntary_switches_per_s": 100},
     }
-    return {"scene": "cpu" if kind in ("CPU_HOG", "SCHED_DELAY") else "syscall",
+    return {"scene": "cpu" if kind in ("CPU_HOG", "SCHED_DELAY", "CPU_THREAD_CONTENTION") else "syscall",
             "pid": pid, "comm": "untrusted input", "event": "diagnosis", "type": kind,
             "window": {"start": "2026-11-25T00:00:00Z", "end": "2026-11-25T00:00:01Z"},
             "related_objects": [{"kind": "process", "pid": pid}],
@@ -39,6 +43,13 @@ def proposal(local, hypothesis="CPU_BUSY", index=0, ref_index=0):
 
 
 class RootCauseTest(unittest.TestCase):
+    def test_extended_mechanisms_and_invalid_error_ratio(self):
+        for kind in ("SYSCALL_ERROR_STORM", "CPU_THREAD_CONTENTION"):
+            self.assertEqual(analyze(row(kind))["analyses"][0]["status"], "supported_mechanism")
+        r = row("SYSCALL_ERROR_STORM")
+        r["key_metrics"]["error_ratio"] = .01
+        self.assertEqual(analyze(r)["analyses"][0]["status"], "insufficient_evidence")
+
     def test_four_supported_mechanisms(self):
         for kind in ("CPU_HOG", "SCHED_DELAY", "SYSCALL_HOTSPOT", "SYSCALL_SLOW"):
             a = analyze(row(kind))["analyses"][0]

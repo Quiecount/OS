@@ -15,6 +15,7 @@
 #include "osmedic.h"
 #include "cpu_rules.h"
 #include "runq_sparse.h"
+#include "extended_rules.h"
 
 #define MAX_ROWS 4096
 
@@ -131,6 +132,9 @@ static int emit_window(int fd, FILE *out, unsigned int top,
                                               OSMEDIC_RUNQ_SLOTS,
                                               r->stats.runq_samples);
         struct streak *s = find_streak(r->pid);
+        double seconds = (window_end_ns-window_start_ns)/1e9;
+        double voluntary_rate = r->stats.voluntary_switches/seconds;
+        double involuntary_rate = r->stats.involuntary_switches/seconds;
         r->stats.comm[OSMEDIC_COMM_LEN - 1] = '\0';
         for (unsigned int j = 0; j < OSMEDIC_RUNQ_SLOTS; ++j)
             global_buckets[j] += r->stats.runq_buckets[j];
@@ -163,7 +167,23 @@ static int emit_window(int fd, FILE *out, unsigned int top,
                     r->stats.runq_buckets[OSMEDIC_RUNQ_SLOTS - 1] > r->stats.runq_samples / 100 ? "true" : "false");
             for (unsigned int j = 0; j < OSMEDIC_RUNQ_SLOTS; ++j)
                 fprintf(out, "%s%llu", j ? "," : "", r->stats.runq_buckets[j]);
-            fputs("]}\n", out);
+            fprintf(out, "],\"voluntary_switches\":%llu,\"involuntary_switches\":%llu,\"voluntary_switches_per_s\":%.3f,\"involuntary_switches_per_s\":%.3f,\"futex_wait_samples\":%llu,\"futex_wait_ns\":%llu,\"futex_wait_tid1\":%llu,\"futex_wait_tid2\":%llu}\n",
+                    r->stats.voluntary_switches, r->stats.involuntary_switches, voluntary_rate, involuntary_rate,
+                    r->stats.futex_wait_samples, r->stats.futex_wait_ns, r->stats.futex_wait_tid1, r->stats.futex_wait_tid2);
+        }
+        if (r->process_start_ticks && cpu_thread_contention(r->stats.futex_wait_samples,
+                r->stats.futex_wait_ns, r->stats.futex_wait_tid1, r->stats.futex_wait_tid2,
+                voluntary_rate, involuntary_rate)) {
+            fprintf(out, "{\"scene\":\"cpu\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
+                    (unsigned long long)monitor_now_ns(CLOCK_MONOTONIC), r->pid, r->stats.uid);
+            monitor_json_string(out, r->stats.comm);
+            fputs(",\"schema_version\":1,\"event\":\"diagnosis\",\"type\":\"CPU_THREAD_CONTENTION\",\"window\":{\"start\":", out);
+            monitor_json_string(out, start); fputs(",\"end\":", out); monitor_json_string(out, end);
+            fprintf(out, "},\"related_objects\":[{\"kind\":\"process\",\"pid\":%u},{\"kind\":\"thread\",\"tid\":%llu},{\"kind\":\"thread\",\"tid\":%llu}],\"key_metrics\":{\"futex_wait_samples\":%llu,\"futex_wait_mean_ns\":%.3f,\"waiter_tid1\":%llu,\"waiter_tid2\":%llu,\"voluntary_switches_per_s\":%.3f,\"involuntary_switches_per_s\":%.3f},",
+                    r->pid, r->stats.futex_wait_tid1, r->stats.futex_wait_tid2,
+                    r->stats.futex_wait_samples, (double)r->stats.futex_wait_ns/r->stats.futex_wait_samples,
+                    r->stats.futex_wait_tid1, r->stats.futex_wait_tid2, voluntary_rate, involuntary_rate);
+            fputs("\"suspected_root_cause\":\"多线程 futex 等待与高频调度切换同时出现\",\"evidence_chain\":[\"同进程至少两个线程出现完成的 futex WAIT 等待\",\"至少 20 样本且均值达到 50 微秒\",\"自愿切换至少 750 次每秒、非自愿切换至少 50 次每秒\"],\"recommendation\":[\"检查共享临界区、锁分片和线程并发度；futex 也可能来自条件变量\"]}\n", out);
         }
         if (r->stats.runq_samples >= 20) {
             /* Preserve existing single-window decisions for dense samples. */

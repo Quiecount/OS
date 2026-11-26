@@ -11,9 +11,12 @@ CATALOG = {
     "SYSCALL_BLOCKING": "系统调用完成耗时升高，需区分阻塞、服务时间与调度等待",
     "CPU_BUSY": "进程持续消耗 CPU，需进一步定位热点线程及调用栈",
     "RUNQUEUE_CONTENTION": "线程就绪后等待 CPU，需核对可用 CPU、亲和性及竞争任务",
+    "SYSCALL_FAILURE_LOOP": "同一系统调用重复失败，需核对参数、资源和重试策略",
+    "THREAD_SYNC_CONTENTION": "多线程同步等待与高频切换并存，需核对共享临界区和同步设计",
 }
 PRIMARY = {"SYSCALL_HOTSPOT": "SYSCALL_PRESSURE", "SYSCALL_SLOW": "SYSCALL_BLOCKING",
-           "CPU_HOG": "CPU_BUSY", "SCHED_DELAY": "RUNQUEUE_CONTENTION"}
+           "CPU_HOG": "CPU_BUSY", "SCHED_DELAY": "RUNQUEUE_CONTENTION",
+           "SYSCALL_ERROR_STORM": "SYSCALL_FAILURE_LOOP", "CPU_THREAD_CONTENTION": "THREAD_SYNC_CONTENTION"}
 LIMITATIONS = [
     "证据支持观测机制，不能证明具体函数、磁盘、网络或锁是最终根因。",
     "同进程同窗口的并发信号是关联证据，不证明因果方向。",
@@ -31,6 +34,19 @@ def checks_for(row):
     def valid(*keys):
         return all(number(m.get(k)) and m[k] >= 0 for k in keys)
     kind = row.get("type")
+    if kind == "SYSCALL_ERROR_STORM":
+        keys = ("calls", "errors", "error_ratio")
+        ok = valid(*keys)
+        return keys, [ok and m["calls"] >= 50, ok and 0 <= m["errors"] <= m["calls"],
+                      ok and m["calls"] > 0 and m["errors"]/m["calls"] >= .30 and
+                      abs(m["error_ratio"]-m["errors"]/m["calls"]) < .00001]
+    if kind == "CPU_THREAD_CONTENTION":
+        keys = ("futex_wait_samples", "futex_wait_mean_ns", "waiter_tid1", "waiter_tid2",
+                "voluntary_switches_per_s", "involuntary_switches_per_s")
+        ok = valid(*keys)
+        return keys, [ok and m["futex_wait_samples"] >= 20 and m["futex_wait_mean_ns"] >= 50000,
+                      ok and m["waiter_tid1"] > 0 and m["waiter_tid2"] > 0 and m["waiter_tid1"] != m["waiter_tid2"],
+                      ok and m["voluntary_switches_per_s"] >= 750 and m["involuntary_switches_per_s"] >= 50]
     if kind == "SYSCALL_HOTSPOT":
         keys = ("calls_per_sec", "baseline_calls_per_sec")
         return keys, [valid(*keys), valid(*keys) and m[keys[1]] > 0,
@@ -80,7 +96,7 @@ def analyze_rows(lines):
         metrics_for_target = row.get("key_metrics", {})
         target = (isinstance(pid, int) and not isinstance(pid, bool) and pid > 0
                   and bool(processes) and all(p == pid for p in processes)
-                  and row.get("scene") == ("cpu" if row["type"] in ("CPU_HOG", "SCHED_DELAY") else "syscall")
+                  and row.get("scene") == ("cpu" if row["type"] in ("CPU_HOG", "SCHED_DELAY", "CPU_THREAD_CONTENTION") else "syscall")
                   and all(metrics_for_target.get(k, pid) == pid for k in ("pid", "top_pid")))
         window = row.get("window")
         try:
@@ -106,6 +122,8 @@ def analyze_rows(lines):
                              "SYSCALL_BLOCKING": ["关联调用类型与 I/O、调度证据，区分业务预期等待"],
                              "CPU_BUSY": ["采集线程 CPU 分布和调用栈，检查计算循环或系统调用压力"],
                              "RUNQUEUE_CONTENTION": ["核对 CPU 亲和性、配额、优先级及竞争进程"],
+                             "SYSCALL_FAILURE_LOOP": ["核对失败参数和资源状态，检查是否缺少错误退避"],
+                             "THREAD_SYNC_CONTENTION": ["检查共享临界区及线程并发度；futex 等待不一定是互斥锁"],
                          }[code]})
     # Correlate only the same target and exact window; never mix arbitrary processes.
     for item in analyses:

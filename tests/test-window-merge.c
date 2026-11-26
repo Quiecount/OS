@@ -20,6 +20,13 @@ int main(void)
     cpu[2].stats.runq_buckets[300]=1;
     cpu[0].stats.runq_over_threshold=2;
     cpu[2].stats.runq_over_threshold=1;
+    cpu[0].stats.futex_wait_tid1=100;
+    cpu[2].stats.futex_wait_tid1=100;
+    cpu[2].stats.futex_wait_tid2=101;
+    cpu[0].stats.futex_wait_samples=20;
+    cpu[2].stats.futex_wait_samples=21;
+    cpu[0].stats.voluntary_switches=10;
+    cpu[2].stats.voluntary_switches=11;
     size_t n=merge_cpu_rows(cpu, 5);
     assert(n==3 && cpu[0].pid==10 && cpu[1].pid==20 && cpu[2].pid==10417);
     assert(cpu[1].stats.runq_samples==3);
@@ -27,6 +34,8 @@ int main(void)
     assert(cpu[2].stats.offcpu_total_ns==100000 && cpu[2].stats.offcpu_samples==98);
     assert(cpu[2].stats.runq_buckets[300]==95);
     assert(cpu[2].stats.runq_over_threshold==3);
+    assert(cpu[2].stats.futex_wait_tid1==100 && cpu[2].stats.futex_wait_tid2==101);
+    assert(cpu[2].stats.futex_wait_samples==41 && cpu[2].stats.voluntary_switches==21);
     /* One /proc delta is now assigned once, rather than followed by a zero row. */
     cpu[2].stats.runtime_ns=870000000;
     double streak=0;
@@ -46,9 +55,12 @@ int main(void)
     };
     calls[0].value.buckets[11]=100;
     calls[3].value.buckets[12]=5;
+    calls[0].value.errors=10;
+    calls[3].value.errors=2;
     n=merge_syscall_rows(calls, 4);
     assert(n==3 && calls[0].key.pid==1 && calls[1].key.syscall_id==39);
     assert(calls[1].value.calls==105 && calls[1].value.total_ns==320);
+    assert(calls[1].value.errors==12);
     assert(calls[1].value.buckets[11]==100 && calls[1].value.buckets[12]==5);
     assert(calls[2].value.calls==7);
     puts("WINDOW_MERGE_REGRESSION_OK");

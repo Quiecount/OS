@@ -30,6 +30,14 @@ struct {
     __type(value, struct cpu_stats);
 } cpu_totals SEC(".maps");
 
+struct futex_wait_start { unsigned long long started_ns; };
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 32768);
+    __type(key, unsigned int);
+    __type(value, struct futex_wait_start);
+} futex_waits SEC(".maps");
+
 static __always_inline struct cpu_stats *get_stats(unsigned int pid,
                                                     struct task_struct *task)
 {
@@ -90,6 +98,16 @@ int trace_sched_switch(struct bpf_raw_tracepoint_args *ctx)
     prev_pid = BPF_CORE_READ(prev, tgid);
     next_pid = BPF_CORE_READ(next, tgid);
 
+    if (prev_tid && prev_pid && prev_pid != ignored_pid) {
+        stats = get_stats(prev_pid, prev);
+        if (stats) {
+            if (ctx->args[0] || ctx->args[3] == 0)
+                __sync_fetch_and_add(&stats->involuntary_switches, 1);
+            else
+                __sync_fetch_and_add(&stats->voluntary_switches, 1);
+        }
+    }
+
     if (prev_tid && prev_pid && prev_pid != ignored_pid &&
         BPF_CORE_READ(prev, exit_state) == 0) {
         struct sched_queued stopped = {.queued_ns = now};
@@ -142,5 +160,40 @@ int trace_sched_exit(struct bpf_raw_tracepoint_args *ctx)
     unsigned int tid = (unsigned int)bpf_get_current_pid_tgid();
     bpf_map_delete_elem(&queued, &tid);
     bpf_map_delete_elem(&offcpu, &tid);
+    bpf_map_delete_elem(&futex_waits, &tid);
+    return 0;
+}
+
+SEC("tracepoint/syscalls/sys_enter_futex")
+int trace_futex_wait_enter(struct trace_event_raw_sys_enter *ctx)
+{
+    unsigned long long identity = bpf_get_current_pid_tgid();
+    unsigned int tid = identity, pid = identity >> 32;
+    unsigned int command = (unsigned int)ctx->args[1] & 127;
+    if (!pid || pid == ignored_pid || (command != 0 && command != 9)) return 0;
+    struct futex_wait_start start = {.started_ns=bpf_ktime_get_ns()};
+    bpf_map_update_elem(&futex_waits, &tid, &start, BPF_ANY);
+    return 0;
+}
+
+SEC("tracepoint/syscalls/sys_exit_futex")
+int trace_futex_wait_exit(struct trace_event_raw_sys_exit *ctx)
+{
+    unsigned long long identity = bpf_get_current_pid_tgid();
+    unsigned int tid = identity, pid = identity >> 32;
+    struct futex_wait_start *start = bpf_map_lookup_elem(&futex_waits, &tid);
+    if (!start) return 0;
+    unsigned long long elapsed = bpf_ktime_get_ns()-start->started_ns;
+    bpf_map_delete_elem(&futex_waits, &tid);
+    /* EAGAIN is not evidence of blocking. A timed wait can block and time out. */
+    if (ctx->ret != 0 && ctx->ret != -110) return 0;
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    struct cpu_stats *stats = get_stats(pid, task);
+    if (!stats) return 0;
+    __sync_fetch_and_add(&stats->futex_wait_samples, 1);
+    __sync_fetch_and_add(&stats->futex_wait_ns, elapsed);
+    __sync_val_compare_and_swap(&stats->futex_wait_tid1, 0, tid);
+    if (stats->futex_wait_tid1 != tid)
+        __sync_val_compare_and_swap(&stats->futex_wait_tid2, 0, tid);
     return 0;
 }
