@@ -11,7 +11,7 @@ make quality-tools
 set +e
 python3 tests/run-reference-cases.py --reference-root /home/mao/osmedic-reference-20261125 --rounds 1 --duration 30
 reference_exit=$?
-python3 tests/quality-evaluate.py --profile smoke --phases accuracy,diagnosis --alerts CPU_HOG,SCHED_DELAY
+python3 tests/quality-evaluate.py --profile smoke --phases accuracy,diagnosis --alerts CPU_HOG,SCHED_DELAY --require-accuracy
 quality_exit=$?
 set -e
 printf 'REFERENCE_EXIT=%s QUALITY_EXIT=%s\n' "$reference_exit" "$quality_exit" | tee output/sparse-runq-check.exit
