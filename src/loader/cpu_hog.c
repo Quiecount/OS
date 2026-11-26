@@ -14,6 +14,7 @@
 #include "monitor_util.h"
 #include "osmedic.h"
 #include "cpu_rules.h"
+#include "runq_sparse.h"
 
 #define MAX_ROWS 4096
 
@@ -26,6 +27,7 @@ struct streak {
     double seconds;
     unsigned long long start_ticks;
     bool seen;
+    struct runq_sparse *sparse;
 };
 
 static struct streak streaks[MAX_ROWS];
@@ -70,7 +72,10 @@ static void emit_sched_delay(FILE *out, unsigned long long p99,
                              unsigned long long samples,
                              unsigned long long baseline_us,
                              const struct cpu_row *top_waiter,
-                             const char *start, const char *end)
+                             const char *start, const char *end,
+                             unsigned int observation_windows,
+                             unsigned long long observation_start_ns,
+                             unsigned long long observation_end_ns)
 {
     fprintf(out, "{\"scene\":\"cpu\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
             (unsigned long long)monitor_now_ns(CLOCK_MONOTONIC),
@@ -83,15 +88,18 @@ static void emit_sched_delay(FILE *out, unsigned long long p99,
     fprintf(out, "},\"related_objects\":[{\"kind\":\"process\",\"pid\":%u,\"comm\":",
             top_waiter->pid);
     monitor_json_string(out, top_waiter->stats.comm);
-    fprintf(out, "}],\"key_metrics\":{\"runqlat_p99_ns\":%llu,\"baseline_p99_ns\":%llu,\"samples\":%llu,\"over_threshold_samples\":%llu,\"threshold_ns\":%llu},",
+    fprintf(out, "}],\"key_metrics\":{\"runqlat_p99_ns\":%llu,\"baseline_p99_ns\":%llu,\"samples\":%llu,\"over_threshold_samples\":%llu,\"threshold_ns\":%llu,\"observation_windows\":%u,\"observation_start_ns\":%llu,\"observation_end_ns\":%llu},",
             p99 * 1000, baseline_us * 1000, samples,
-            top_waiter->stats.runq_over_threshold, baseline_us * 5000);
+            top_waiter->stats.runq_over_threshold, baseline_us * 5000,
+            observation_windows, observation_start_ns, observation_end_ns);
     fputs("\"suspected_root_cause\":\"CPU 运行队列等待显著升高\",\"evidence_chain\":[\"该进程 sched_wakeup/sched_switch 等待时间 P99 超过配置基线的 5 倍\",\"窗口内至少有 20 次等待样本\"],\"recommendation\":[\"检查 CPU 饱和及高优先级线程\"]}\n", out);
 }
 
 static int emit_window(int fd, FILE *out, unsigned int top,
                        unsigned long long baseline_us,
-                       const char *start, const char *end)
+                       const char *start, const char *end,
+                       unsigned long long window_start_ns,
+                       unsigned long long window_end_ns)
 {
     struct cpu_row *rows = calloc(MAX_ROWS, sizeof(*rows));
     unsigned long long global_buckets[OSMEDIC_RUNQ_SLOTS] = {};
@@ -129,7 +137,11 @@ static int emit_window(int fd, FILE *out, unsigned int top,
         global_samples += r->stats.runq_samples;
         if (s) {
             s->seen = true;
-            if (s->start_ticks != r->process_start_ticks) s->seconds = 0;
+            if (s->start_ticks != r->process_start_ticks) {
+                s->seconds = 0;
+                free(s->sparse);
+                s->sparse = NULL;
+            }
             s->start_ticks = r->process_start_ticks;
             if (cpu_pct > 80.0) s->seconds += sample_seconds;
             else s->seconds = 0;
@@ -153,14 +165,43 @@ static int emit_window(int fd, FILE *out, unsigned int top,
                 fprintf(out, "%s%llu", j ? "," : "", r->stats.runq_buckets[j]);
             fputs("]}\n", out);
         }
-        if (runq_p99_exceeds(r->stats.runq_samples, r->stats.runq_over_threshold))
-            emit_sched_delay(out, p99, r->stats.runq_samples, baseline_us, r, start, end);
+        if (r->stats.runq_samples >= 20) {
+            /* Preserve existing single-window decisions for dense samples. */
+            if (s) { free(s->sparse); s->sparse = NULL; }
+            if (runq_p99_exceeds(r->stats.runq_samples, r->stats.runq_over_threshold))
+                emit_sched_delay(out, p99, r->stats.runq_samples, baseline_us, r, start, end,
+                                 1, window_start_ns, window_end_ns);
+        } else if (s && r->stats.runq_samples && r->process_start_ticks) {
+            if (!s->sparse) {
+                s->sparse = calloc(1, sizeof(*s->sparse));
+                if (!s->sparse) goto fail;
+            }
+            if (runq_sparse_add(s->sparse, &r->stats, r->process_start_ticks,
+                                 window_start_ns, window_end_ns, start)) {
+                struct cpu_row combined = *r;
+                combined.stats = s->sparse->stats;
+                if (runq_p99_exceeds(combined.stats.runq_samples, combined.stats.runq_over_threshold))
+                    emit_sched_delay(out, monitor_p99(combined.stats.runq_buckets,
+                                         OSMEDIC_RUNQ_SLOTS, combined.stats.runq_samples),
+                                     combined.stats.runq_samples, baseline_us, &combined,
+                                     s->sparse->start, end, s->sparse->windows,
+                                     s->sparse->start_ns, s->sparse->end_ns);
+                free(s->sparse);
+                s->sparse = NULL;
+            }
+        } else if (s) {
+            /* Sleeping/absent/unknown-generation samples cannot bridge a gap. */
+            free(s->sparse);
+            s->sparse = NULL;
+        }
         if (s && s->seconds >= 10.0 && cpu_pct > 80.0)
             emit_cpu_hog(out, r, cpu_pct, s->seconds, start, end);
     }
     for (size_t i = 0; i < MAX_ROWS; ++i)
-        if (streaks[i].pid && !streaks[i].seen)
+        if (streaks[i].pid && !streaks[i].seen) {
+            free(streaks[i].sparse);
             memset(&streaks[i], 0, sizeof(streaks[i]));
+        }
     unsigned long long p99 = monitor_p99(global_buckets, OSMEDIC_RUNQ_SLOTS,
                                           global_samples);
     fprintf(out, "{\"scene\":\"cpu\",\"ts_ns\":%llu,\"pid\":0,\"uid\":0,\"comm\":\"scheduler\",\"schema_version\":1,\"event\":\"scheduler_metric\",\"window\":{\"start\":",
@@ -251,7 +292,7 @@ int main(int argc, char **argv)
         if (now <= last) break;
         monitor_timestamp(end, sizeof(end));
         if (emit_window(bpf_map__fd(skel->maps.cpu_totals), out,
-                        top, baseline, start, end)) goto done;
+                        top, baseline, start, end, last, now)) goto done;
         last = now;
         memcpy(start, end, sizeof(start));
         if (duration && now - begin >= (uint64_t)duration * 1000000000ULL)
@@ -259,6 +300,7 @@ int main(int argc, char **argv)
     }
     result = 0;
 done:
+    for (size_t i=0; i<MAX_ROWS; ++i) free(streaks[i].sparse);
     cpu_hog_bpf__destroy(skel);
     if (out != stdout) fclose(out);
     return result;

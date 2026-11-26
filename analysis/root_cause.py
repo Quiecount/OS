@@ -90,7 +90,8 @@ def analyze_rows(lines):
         except (TypeError, KeyError, ValueError, AttributeError):
             timed = False
         checks += [target, timed]
-        metrics = {k: row["key_metrics"][k] for k in keys if number(row.get("key_metrics", {}).get(k))}
+        context_keys = (*keys, "observation_windows", "observation_start_ns", "observation_end_ns")
+        metrics = {k: row["key_metrics"][k] for k in context_keys if number(row.get("key_metrics", {}).get(k))}
         bank[ref] = {"line": line_no, "sha256": digest, "type": row["type"],
                      "pid": pid, "window": window, "key_metrics": metrics}
         code = PRIMARY[row["type"]]
