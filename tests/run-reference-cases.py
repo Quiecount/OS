@@ -94,6 +94,7 @@ def main():
             for case in ORDER:
                 label = f"{case}-round-{round_no+1}"
                 report["active_case"] = label
+                save()
                 folder = out/label
                 folder.mkdir()
                 record = {"case_id": case, "round": round_no+1, "spec": spec["cases"][case]}
