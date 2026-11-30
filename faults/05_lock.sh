@@ -4,5 +4,5 @@ set -euo pipefail
 DUR="${1:-60}"
 [[ $# -le 1 && "$DUR" =~ ^[0-9]+$ && ${#DUR} -le 5 ]] && ((10#$DUR > 0 && 10#$DUR <= 86400)) || { echo '时长须为1..86400秒' >&2; exit 1; }
 BIN="$(cd "$(dirname "$0")/.." && pwd)/build/lock_workload"
-[[ -x "$BIN" ]] || { echo "找不到 $BIN，请先 make" >&2; exit 1; }
+[[ -x "$BIN" ]] || { echo "找不到 $BIN，请先执行 make fault-tools" >&2; exit 1; }
 exec "$BIN" "$DUR"

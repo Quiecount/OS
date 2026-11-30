@@ -92,12 +92,13 @@ def main():
             "Makefile", "src/Makefile", "src/events.h", "src/probes/execsnoop.bpf.c",
             "src/probes/exec_trace.bpf.c", "src/probes/io_latency_learning.bpf.c",
             "src/loader/execsnoop.c", "src/loader/exec_trace.c", "src/loader/io_latency_learning.c",
+            "src/loader/json_output.h",
             "src/loader/verifier_lab.c", "tests/stage1_acceptance.py", "tests/verifier_lab.py",
         ]:
             report["source_sha256"][relative] = hashlib.sha256((ROOT / relative).read_bytes()).hexdigest()
         steps = [
-            ("build", ["make", "--always-make", "check", "build/verifier_lab"]),
-            ("learning_build", ["make", "--always-make", "-C", "src", "all"]),
+            ("build", ["make", "--always-make", "check", "build/execsnoop", "build/verifier_lab"]),
+            ("learning_build", ["make", "--always-make", "-C", "src", "all", "check-io-math"]),
             ("integration", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]),
             ("verifier", [sys.executable, "tests/verifier_lab.py", "--output", str(output / "verifier")]),
         ]

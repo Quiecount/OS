@@ -186,15 +186,6 @@ fail:
     return -1;
 }
 
-static int parse_positive(const char *arg, unsigned int *out)
-{
-    char *end;
-    unsigned long n = strtoul(arg, &end, 10);
-    if (arg[0] < '0' || arg[0] > '9' || *end || n == 0 || n > 86400) return -1;
-    *out = n;
-    return 0;
-}
-
 int main(int argc, char **argv)
 {
     static const struct option options[] = {
@@ -218,10 +209,10 @@ int main(int argc, char **argv)
         switch (opt) {
         case 'o': path = optarg; break;
         case 'P': pretty = 1; break;
-        case 'i': if (parse_positive(optarg, &interval)) return 1; break;
-        case 'd': if (strcmp(optarg, "0") && parse_positive(optarg, &duration)) return 1; break;
-        case 't': if (parse_positive(optarg, &top)) return 1; break;
-        case 'b': if (parse_positive(optarg, &baseline)) return 1; break;
+        case 'i': if (monitor_parse_uint(optarg, &interval, 86400, false)) return 1; break;
+        case 'd': if (strcmp(optarg, "0") && monitor_parse_uint(optarg, &duration, 86400, false)) return 1; break;
+        case 't': if (monitor_parse_uint(optarg, &top, 86400, false)) return 1; break;
+        case 'b': if (monitor_parse_uint(optarg, &baseline, 86400, false)) return 1; break;
         case 'h':
             fputs("cpu_hog [-o FILE|-] [-i SEC] [-d SEC] [-t TOP] [--baseline-p99-us US] [--pretty]\n", stderr);
             return 0;

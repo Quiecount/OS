@@ -9,8 +9,7 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 command -v stress-ng >/dev/null || { echo "请安装 stress-ng" >&2; exit 1; }
-make -C "${ROOT}" check
-${CC:-cc} -O2 -Wall -Wextra -Werror "${ROOT}/faults/syscall_bomb.c" -o "${ROOT}/build/syscall_bomb"
+make -C "${ROOT}" check build/syscall_bomb
 rm -f "${OUT}/syscall.jsonl" "${OUT}/cpu.jsonl" "${OUT}/cpu-delay.jsonl"
 
 "${ROOT}/build/syscall_hotspot" --duration 7 --output "${OUT}/syscall.jsonl" &

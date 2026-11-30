@@ -218,16 +218,6 @@ fail:
     return -1;
 }
 
-static int parse_positive(const char *arg, unsigned int *value)
-{
-    char *end;
-    unsigned long n = strtoul(arg, &end, 10);
-    if (arg[0] < '0' || arg[0] > '9' || *end || n == 0 || n > 86400)
-        return -1;
-    *value = n;
-    return 0;
-}
-
 int main(int argc, char **argv)
 {
     static const struct option options[] = {
@@ -260,9 +250,9 @@ int main(int argc, char **argv)
         switch (opt) {
         case 'o': path = optarg; break;
         case 'P': pretty = 1; break;
-        case 'i': if (parse_positive(optarg, &interval)) return 1; break;
-        case 'd': if (strcmp(optarg, "0") && parse_positive(optarg, &duration)) return 1; break;
-        case 't': if (parse_positive(optarg, &top)) return 1; break;
+        case 'i': if (monitor_parse_uint(optarg, &interval, 86400, false)) return 1; break;
+        case 'd': if (strcmp(optarg, "0") && monitor_parse_uint(optarg, &duration, 86400, false)) return 1; break;
+        case 't': if (monitor_parse_uint(optarg, &top, 86400, false)) return 1; break;
         case 'b':
         case 's':
         case 'm': {
@@ -273,7 +263,7 @@ int main(int argc, char **argv)
             else min_rate = v;
             break;
         }
-        case 'n': if (parse_positive(optarg, &slow_min_samples)) return 1; break;
+        case 'n': if (monitor_parse_uint(optarg, &slow_min_samples, 86400, false)) return 1; break;
         case 'H': output_histogram = 1; break;
         case 'S': shared_stats = 1; break;
         case 'C': cached_exit_identity = 1; break;

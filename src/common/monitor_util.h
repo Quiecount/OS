@@ -3,8 +3,10 @@
 
 #include <errno.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "latency_hist.h"
@@ -35,6 +37,22 @@ static void monitor_timestamp(char *out, size_t size)
     gmtime_r(&ts.tv_sec, &tm);
     strftime(base, sizeof(base), "%Y-%m-%dT%H:%M:%S", &tm);
     snprintf(out, size, "%s.%03ldZ", base, ts.tv_nsec / 1000000);
+}
+
+static inline int monitor_parse_uint(const char *text, unsigned int *number,
+                                     unsigned int max, bool allow_zero)
+{
+    char *end;
+    if (text[0] < '0' || text[0] > '9')
+        return -1;
+
+    errno = 0;
+    unsigned long value = strtoul(text, &end, 10);
+    if (errno || *end || value > max || (!value && !allow_zero))
+        return -1;
+
+    *number = (unsigned int)value;
+    return 0;
 }
 
 static inline void monitor_json_string(FILE *out, const char *s)

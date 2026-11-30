@@ -20,7 +20,7 @@ def main():
         raise SystemExit("Save the original build/syscall_hotspot as build/syscall_hotspot-before first")
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "result.json").unlink(missing_ok=True)
-    subprocess.run(["make", "-C", str(ROOT), "check"], check=True)
+    subprocess.run(["make", "-C", str(ROOT), "check", "build/syscall_bomb"], check=True)
     workload = ROOT / "build/syscall-count-workload"
     subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread",
                     str(ROOT / "tests/syscall-count-workload.c"), "-o", str(workload)], check=True)

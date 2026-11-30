@@ -79,10 +79,7 @@ def main():
             s not in ("syscall", "cpu") for s in SCENARIOS):
         raise SystemExit("SCENARIOS must be syscall, cpu, or syscall,cpu")
     OUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["make", "-C", str(ROOT), "check"], check=True)
-    subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror",
-                    str(ROOT / "faults/syscall_bomb.c"), "-o",
-                    str(ROOT / "build/syscall_bomb")], check=True)
+    subprocess.run(["make", "-C", str(ROOT), "check", "build/syscall_bomb"], check=True)
     report = {"kernel": os.uname().release, "trials": TRIALS, "scenarios": {}}
     for kind in SCENARIOS:
         runs = {"off": [], "on": []}

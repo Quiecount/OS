@@ -54,16 +54,6 @@ static unsigned long long now_ns;
 static void emit_stacks(const struct row *r);
 static const struct row *diagnosis_lock;
 
-static int positive(const char *text, unsigned int *number, unsigned long max, bool zero)
-{
-    char *tail;
-    errno = 0;
-    if (!text[0] || text[0] < '0' || text[0] > '9') return -1;
-    unsigned long n = strtoul(text, &tail, 10);
-    if (errno || *tail || n > max || (!n && !zero)) return -1;
-    *number = n;
-    return 0;
-}
 static int threshold(const char *s, double *number)
 {
     char *tail;
@@ -364,15 +354,15 @@ int main(int argc, char **argv)
     scene = !strcmp(OSMEDIC_NAME, "io_latency") ? "io" : !strcmp(OSMEDIC_NAME, "mem_pressure") ? "mem" : "lock";
     while ((opt = getopt_long(argc, argv, "d:i:o:p:PHb:f:n:w:h", opts, NULL)) != -1) {
         switch (opt) {
-        case 'd': if (positive(optarg, &duration, 86400, true)) goto usage; break;
-        case 'i': if (positive(optarg, &interval, 86400, false)) goto usage; break;
+        case 'd': if (monitor_parse_uint(optarg, &duration, 86400, true)) goto usage; break;
+        case 'i': if (monitor_parse_uint(optarg, &interval, 86400, false)) goto usage; break;
         case 'o': path = optarg; break;
-        case 'p': if (positive(optarg, &pid_filter, INT_MAX, true)) goto usage; break;
+        case 'p': if (monitor_parse_uint(optarg, &pid_filter, INT_MAX, true)) goto usage; break;
         case 'P': pretty = true; break;
         case 'H': histogram = true; break;
         case 'b': if (strcmp(scene, "io") || threshold(optarg, &baseline_io_us)) goto usage; break;
         case 'f': if (strcmp(scene, "mem") || threshold(optarg, &baseline_faults)) goto usage; break;
-        case 'n': if (strcmp(scene, "lock") || positive(optarg, &min_waiters, 16384, false)) goto usage; break;
+        case 'n': if (strcmp(scene, "lock") || monitor_parse_uint(optarg, &min_waiters, 16384, false)) goto usage; break;
         case 'w': if (strcmp(scene, "lock") || threshold(optarg, &wait_ms)) goto usage; break;
         case 'h': result = 0; goto usage;
         default: goto usage;
@@ -381,8 +371,15 @@ int main(int argc, char **argv)
     if (optind != argc) goto usage;
     if (strcmp(path, "-")) { out = fopen(path, "a"); if (!out) { perror(path); goto done; } }
     signal(SIGINT, monitor_signal); signal(SIGTERM, monitor_signal); signal(SIGPIPE, SIG_IGN);
-    rows = calloc(P2_ROWS, sizeof(*rows)); previous = calloc(P2_ROWS, sizeof(*previous));
-    if (!rows || !previous) { perror("calloc"); goto done; }
+    if (!strcmp(scene, "mem"))
+        previous = calloc(P2_ROWS, sizeof(*previous));
+    else
+        rows = calloc(P2_ROWS, sizeof(*rows));
+
+    if (!rows && !previous) {
+        perror("calloc");
+        goto done;
+    }
     if (!strcmp(scene, "io")) {
         io = io_latency_bpf__open(); if (!io) goto done;
         io->rodata->target_pid = pid_filter;

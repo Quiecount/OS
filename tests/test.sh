@@ -8,7 +8,6 @@ echo "== osmedic 一键测试 =="
 bash tests/stage2-two-scenarios.sh
 echo "[01_syscall] PASS"
 echo "[02_cpu] PASS"
-make quality-unit
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_stage2.py
 echo "[03_io] PASS"
 echo "[04_mem] PASS（OOM 隔离测试是否可用见上方结果）"

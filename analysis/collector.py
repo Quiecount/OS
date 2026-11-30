@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Collect JSONL metrics and diagnoses into the seven-field report schema.
 
-Scene 1/2 loaders emit rule matches as diagnosis rows. Other scenes can add
-the same rows as their rules become available. Raw events are counted without
-fabricating diagnoses.
+The five scene loaders emit rule matches as diagnosis rows. The collector
+counts input rows and packages those diagnoses into the report.
 """
 
 import argparse
@@ -62,7 +61,7 @@ def main():
     parser = argparse.ArgumentParser(description="osmedic JSONL 汇总及诊断报告")
     parser.add_argument("--input", default="-", help="JSONL 文件，默认 stdin")
     parser.add_argument("--window", type=int, default=60,
-                        help="保留兼容参数；场景 1/2 由加载器给出窗口")
+                        help="保留兼容参数；窗口由加载器给出")
     args = parser.parse_args()
     try:
         if args.input == "-":

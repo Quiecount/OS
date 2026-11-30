@@ -19,7 +19,8 @@ class Stage2Test(unittest.TestCase):
     def setUpClass(cls):
         if os.geteuid() != 0:
             raise unittest.SkipTest('需要 root 进行真实 BPF 集成验证')
-        subprocess.run(['make', '-s', '-C', str(ROOT), 'all', 'build/stage2_workload'], check=True)
+        subprocess.run(['make', '-s', '-C', str(ROOT), 'all',
+                        'build/stage2_workload', 'build/lock_workload'], check=True)
         cls.artifacts = Path(tempfile.mkdtemp(prefix='stage2-', dir=BUILD))
         print(f'验收产物：{cls.artifacts}', flush=True)
 

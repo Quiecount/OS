@@ -32,7 +32,7 @@ $(OUTPUT)/%.bpf.o: probes/%.bpf.c | $(OUTPUT)
 $(OUTPUT)/%.skel.h: $(OUTPUT)/%.bpf.o
 	$(BPFTOOL) gen skeleton $< > $@
 
-$(OUTPUT)/exec_trace: probes/exec_trace.h
+$(OUTPUT)/exec_trace: probes/exec_trace.h loader/json_output.h
 $(OUTPUT)/io_latency: loader/io_latency_learning.c probes/io_latency.h $(OUTPUT)/io_latency.skel.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LIBBPF_CFLAGS) -I$(OUTPUT) -Iprobes $< $(LDFLAGS) $(LIBBPF_LIBS) -o $@
 
