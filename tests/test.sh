@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # osmedic 一键测试：五场景 注入 → 观测 → 判定（PASS/FAIL）
-# 使用显式测试阈值验证采集与规则通路；正常负载基线留待阶段3。
+# 使用显式测试阈值验证采集与规则通路，并测试阶段 3 统一入口。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -9,6 +9,11 @@ const volatile __u32 target_pid;
 __u64 tracking_failures, ringbuf_dropped, partial_completions, requeues, active_requests;
 struct pending_io { struct ev_io e; __u64 started_ns; };
 struct device_key { __u32 major, minor; };
+struct queued_io { __u64 inserted_ns, request_start_ns; };
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH); __uint(max_entries, 32768);
+    __type(key, __u64); __type(value, struct queued_io);
+} insertions SEC(".maps");
 struct {
     __uint(type, BPF_MAP_TYPE_HASH); __uint(max_entries, 32768);
     __type(key, __u64); __type(value, struct pending_io);
@@ -27,15 +32,34 @@ static __always_inline void release_request(struct pending_io *p)
     __sync_fetch_and_sub(&active_requests, 1);
 }
 
+SEC("tp_btf/block_rq_insert")
+int BPF_PROG(record_insert, struct request *rq)
+{
+    __u64 key = (__u64)rq;
+    struct queued_io entry = {.inserted_ns = bpf_ktime_get_ns(),
+                              .request_start_ns = BPF_CORE_READ(rq, start_time_ns)};
+    if (entry.request_start_ns && bpf_map_update_elem(&insertions, &key, &entry, BPF_ANY))
+        __sync_fetch_and_add(&tracking_failures, 1);
+    return 0;
+}
+
 SEC("tp_btf/block_rq_issue")
 int BPF_PROG(record_issue, struct request *rq)
 {
-    __u64 key = (__u64)rq, zero = 0;
+    __u64 key = (__u64)rq, zero = 0, issued_ns = bpf_ktime_get_ns();
     struct pending_io p = {}, *old;
     struct device_key d = {};
     __u64 *depth;
     struct task_struct *task = (void *)bpf_get_current_task_btf();
     struct gendisk *disk = BPF_CORE_READ(rq, q, disk);
+    struct queued_io *entry = bpf_map_lookup_elem(&insertions, &key);
+    __u64 inserted_ns = 0;
+    if (entry) {
+        // 合并或取消的请求可能没有 issue，避免把旧请求的指针配到新请求。
+        if (entry->request_start_ns == BPF_CORE_READ(rq, start_time_ns))
+            inserted_ns = entry->inserted_ns;
+        bpf_map_delete_elem(&insertions, &key);
+    }
     p.e.c.pid = bpf_get_current_pid_tgid() >> 32;
     if (target_pid && p.e.c.pid != target_pid) return 0;
     p.e.operation = BPF_CORE_READ(rq, cmd_flags) & 0xff;
@@ -56,7 +80,8 @@ int BPF_PROG(record_issue, struct request *rq)
         __sync_fetch_and_add(&requeues, 1);
     }
     p.e.queue_depth = __sync_fetch_and_add(depth, 1) + 1;
-    p.started_ns = bpf_ktime_get_ns();
+    p.started_ns = issued_ns;
+    if (inserted_ns && inserted_ns < p.started_ns) p.e.queue_ns = p.started_ns - inserted_ns;
     __sync_fetch_and_add(&active_requests, 1);
     if (bpf_map_update_elem(&starts, &key, &p, BPF_ANY)) {
         __sync_fetch_and_sub(depth, 1);

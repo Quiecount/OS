@@ -56,7 +56,7 @@ static int run_io(const char *filename)
     if (fsync(fd)) result = 1;
     free(buffer); close(fd); return result;
 }
-static int run_memory(int oom)
+static int run_memory(int oom, int bursts)
 {
     size_t size = oom ? 128UL << 20 : 16UL << 20;
     if (!oom) {
@@ -64,7 +64,7 @@ static int run_memory(int oom)
         if (bad != MAP_FAILED) { munmap(bad, 1UL << 62); return 3; }
     }
     void *blocks[2];
-    for (int j = 0; j < (oom ? 1 : 2); j++) {
+    for (int j = 0; j < bursts; j++) {
         blocks[j] = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (blocks[j] == MAP_FAILED) return 1;
         /* 禁用本 VMA 的 THP，才能用 4KiB 页核对缺页下界；不改系统全局配置。 */
@@ -74,7 +74,7 @@ static int run_memory(int oom)
         struct timespec wait = {.tv_sec = 1, .tv_nsec = 300000000};
         nanosleep(&wait, NULL);
     }
-    for (int j = 0; j < (oom ? 1 : 2); j++) munmap(blocks[j], size);
+    for (int j = 0; j < bursts; j++) munmap(blocks[j], size);
     return 0;
 }
 int main(int argc, char **argv)
@@ -84,8 +84,9 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (getchar() != 'g') return 1;
     if (!strcmp(argv[1], "io") && argc == 3) return run_io(argv[2]);
-    if (!strcmp(argv[1], "mem")) return run_memory(0);
-    if (!strcmp(argv[1], "oom")) return run_memory(1);
+    if (!strcmp(argv[1], "mem")) return run_memory(0, 2);
+    if (!strcmp(argv[1], "cold")) return run_memory(0, 1);
+    if (!strcmp(argv[1], "oom")) return run_memory(1, 1);
     if (!strcmp(argv[1], "lock")) return run_lock();
     return 1;
 }

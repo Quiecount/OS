@@ -1,60 +1,114 @@
-"""IO/内存的证据关联与候选根因；不把异常阈值当作已证明的因果关系。"""
+"""按场景、进程实例、窗口和相关对象关联诊断证据。"""
+from collections import defaultdict
 import hashlib
 import json
 from analysis.collector import collect
 
-TYPES = {'IO_JITTER', 'MEM_PRESSURE', 'OOM_KILL'}
-CANDIDATES = {'IO_LATENCY_UNEXPLAINED', 'IO_ERROR_OBSERVED', 'IO_QUEUE_PRESSURE',
-              'PAGE_FAULT_ACTIVITY', 'WORKING_SET_GROWTH', 'OOM_CAUSE_UNDETERMINED'}
+CODES_BY_TYPE = {
+    'IO_JITTER': {'IO_LATENCY_UNEXPLAINED', 'IO_ERROR_OBSERVED', 'IO_QUEUE_PRESSURE',
+                  'IO_SERVICE_DELAY', 'IO_QUEUE_AND_SERVICE_DELAY'},
+    'MEM_PRESSURE': {'PAGE_FAULT_ACTIVITY', 'WORKING_SET_GROWTH'},
+    'OOM_KILL': {'OOM_CAUSE_UNDETERMINED', 'OOM_CGROUP', 'OOM_GLOBAL'},
+}
+CANDIDATES = set().union(*CODES_BY_TYPE.values())
 FIELDS = {'scene', 'event', 'pid', 'uid', 'comm', 'process_start_ns', 'window', 'type',
           'key_metrics', 'device', 'operation', 'samples', 'p99_ns', 'mean_ns', 'iops',
-          'errors', 'queue_depth_observed_max', 'faults_per_sec', 'large_mmap_calls',
+          'errors', 'queue_depth_observed_max', 'queue_samples', 'queue_p99_ns',
+          'queue_over_threshold_samples', 'faults_per_sec', 'large_mmap_calls',
           'large_mmap_failures', 'rss_valid', 'rss_growth_valid', 'rss_bytes',
-          'rss_growth_bytes_per_sec', 'window_incomplete', 'identity_known'}
+          'rss_growth_bytes_per_sec', 'window_incomplete', 'identity_known',
+          'fault_streak_windows', 'fault_sustain_windows'}
+
+
+def window_key(row):
+    window = row.get('window')
+    if isinstance(window, dict) and all(isinstance(window.get(k), str) for k in ('start', 'end')):
+        return row.get('scene'), window['start'], window['end']
+    return None
+
+
+def collection_health(rows):
+    damaged = [r for r in rows if r.get('window_incomplete') or
+               (r.get('event') == 'telemetry' and any(r.get(k, 0) for k in
+                ('tracking_failures', 'ringbuf_dropped', 'aggregation_dropped')))]
+    return bool(damaged), {window_key(r) for r in damaged}
+
+
+def object_key(row, device=None):
+    return (window_key(row), row.get('pid'), row.get('process_start_ns', 0), device)
+
+
+def io_candidate(row, metrics):
+    if any(m.get('errors', 0) > 0 for m in metrics):
+        return 'IO_ERROR_OBSERVED', '同一对象和窗口存在 I/O 完成错误，需核查错误来源。'
+    component = row.get('key_metrics', {}).get('latency_component')
+    if component == 'queue':
+        return 'IO_QUEUE_PRESSURE', '写请求从进入块层队列到下发的尾延迟超过阈值。'
+    if component == 'service':
+        return 'IO_SERVICE_DELAY', '写请求从下发到最终完成的尾延迟超过阈值。'
+    if component == 'both':
+        return 'IO_QUEUE_AND_SERVICE_DELAY', '入队到下发、下发到最终完成的两个时段均超过阈值。'
+    if any(m.get('queue_depth_observed_max', 0) >= 8 for m in metrics):
+        return 'IO_QUEUE_PRESSURE', '写尾延迟升高时至少有 8 个在途请求，排队压力是待验证假设。'
+    return 'IO_LATENCY_UNEXPLAINED', '观测到写请求尾延迟升高，尚无法判断延迟集中在哪个时段。'
+
+
+def memory_candidate(metrics):
+    if any(m.get('rss_growth_valid') and (m.get('rss_growth_bytes_per_sec') or 0) > 0
+           and m.get('large_mmap_calls', 0) > 0 for m in metrics):
+        return 'WORKING_SET_GROWTH', '同进程同窗口出现大块 mmap、RSS 增长和缺页，工作集增长是候选原因。'
+    return 'PAGE_FAULT_ACTIVITY', '用户态缺页率超过规则阈值。缺页类型与回收证据仍待核实。'
+
+
+def oom_candidate(row):
+    scope = row.get('key_metrics', {}).get('oom_scope')
+    if scope == 'cgroup':
+        return 'OOM_CGROUP', '内核在内存 cgroup 的 OOM 上下文中选中了受害进程。', ['cgroup 限额与事件计数', '业务分配路径']
+    if scope == 'global':
+        return 'OOM_GLOBAL', '内核在非 memcg 的 OOM 上下文中选中了受害进程。', ['系统可用内存、回收压力及分配约束', '业务分配路径']
+    return 'OOM_CAUSE_UNDETERMINED', '内核选中了 OOM 受害进程，范围未知。', ['cgroup 限额与事件', '系统可用内存及回收压力', '业务分配路径']
 
 
 def analyze(rows):
     report = collect(json.dumps(row, ensure_ascii=False) for row in rows)
-    tainted = any(r.get('window_incomplete') or
-                  (r.get('event') == 'telemetry' and any(r.get(k, 0) for k in
-                   ['tracking_failures', 'ringbuf_dropped', 'aggregation_dropped'])) for r in rows)
+    tainted, damaged_windows = collection_health(rows)
+    indexed = defaultdict(list)
+    for row in rows:
+        kind = row.get('event')
+        if kind == 'mem_metric':
+            indexed[object_key(row)].append(row)
+        elif kind == 'io_metric' and row.get('operation') == 'write':
+            indexed[object_key(row, row.get('device'))].append(row)
+
     findings = []
     for number, row in enumerate(rows):
         kind = row.get('type')
-        if row.get('event') != 'diagnosis' or kind not in TYPES:
+        if row.get('event') != 'diagnosis' or kind not in CODES_BY_TYPE:
             continue
         metrics = []
-        for item in rows:
-            if (item.get('scene') == row.get('scene') and item.get('pid') == row.get('pid')
-                and item.get('process_start_ns', 0) == row.get('process_start_ns', 0)
-                and item.get('window') == row.get('window')
-                and item.get('event') in {'io_metric', 'mem_metric'}):
-                if kind == 'IO_JITTER' and (item.get('device') != row.get('key_metrics', {}).get('device') or item.get('operation') != 'write'):
-                    continue
-                metrics.append(item)
+        if kind == 'IO_JITTER':
+            metrics = indexed[object_key(row, row.get('key_metrics', {}).get('device'))]
+            code, explanation = io_candidate(row, metrics)
+            missing = ['设备利用率和限流配置', '文件与业务写入者关联']
+        elif kind == 'MEM_PRESSURE':
+            metrics = indexed[object_key(row)]
+            code, explanation = memory_candidate(metrics)
+            missing = ['缺页类型和回收压力', '工作集和映射的跨窗变化']
+        else:
+            code, explanation, missing = oom_candidate(row)
+
         evidence = []
         for item in [row, *metrics]:
-            # 仅发送支持该异常的结构化子集，不发送文件内容、地址或整机进程清单。
+            # 只保留与该条结论相关的字段。
             value = {k: v for k, v in item.items() if k in FIELDS}
             encoded = json.dumps(value, sort_keys=True, ensure_ascii=False)
             evidence.append({'id': hashlib.sha256(encoded.encode()).hexdigest()[:20], 'data': value})
-        code, explanation = 'OOM_CAUSE_UNDETERMINED', '内核选中了 OOM victim；缺少 cgroup 限额、系统可用内存和分配路径，无法确定耗尽原因。'
-        missing = ['cgroup 限额与内存事件', '系统可用内存/交换/回收压力', '业务工作集与分配路径']
-        if kind == 'IO_JITTER':
-            code, explanation = 'IO_LATENCY_UNEXPLAINED', '已观测写请求尾延迟升高，尚不能确定设备拥塞、限流或存储错误。'
-            missing = ['同机正常态基线', '设备利用率与限流配置', '文件/业务写入者关联']
-            if any(m.get('errors', 0) > 0 for m in metrics):
-                code, explanation = 'IO_ERROR_OBSERVED', '同一对象和窗口存在 IO 完成错误；需要核查错误来源，不能据此认定硬件损坏。'
-            elif any(m.get('queue_depth_observed_max', 0) >= 8 for m in metrics):
-                code, explanation = 'IO_QUEUE_PRESSURE', '写尾延迟升高同时观察到至少8个在途请求，队列压力是待验证的候选原因。'
-        elif kind == 'MEM_PRESSURE':
-            code, explanation = 'PAGE_FAULT_ACTIVITY', '缺页率升高；首次触页或映射变化也可能产生该现象，尚不能认定物理内存不足。'
-            if any(m.get('rss_growth_valid') and (m.get('rss_growth_bytes_per_sec') or 0) > 0 and m.get('large_mmap_calls', 0) > 0 for m in metrics):
-                code, explanation = 'WORKING_SET_GROWTH', '同进程同窗口的大块 mmap、RSS 增长与缺页率升高同时出现，工作集增长是候选原因；不等同内存泄漏。'
+        incomplete = kind != 'OOM_KILL' and (window_key(row) in damaged_windows or None in damaged_windows)
+        status = ('insufficient_data' if incomplete else
+                  'observed_scope' if code in {'OOM_CGROUP', 'OOM_GLOBAL'} else 'candidate')
         findings.append({'id': f'finding-{number + 1}', 'type': kind, 'pid': row.get('pid'),
                          'process_start_ns': row.get('process_start_ns', 0), 'window': row.get('window'),
-                         'root_cause_code': code, 'explanation': explanation,
-                         'status': 'insufficient_data' if tainted and kind != 'OOM_KILL' else 'candidate',
+                         'root_cause_code': code, 'explanation': explanation, 'status': status,
                          'evidence': evidence, 'missing_evidence': missing,
-                         'limitations': ['同窗关联不证明因果；未自动校准基线', '在途数8是排查启发值，不是正式异常阈值']})
+                         'limitations': ['观测到的异常位置或 OOM 范围只支持进一步排查']})
     return {'system_report': report, 'findings': findings, 'collection_tainted': tainted}

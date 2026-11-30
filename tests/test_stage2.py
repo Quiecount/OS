@@ -120,6 +120,8 @@ class Stage2Test(unittest.TestCase):
             self.assertGreaterEqual(r['p99_ns'], r['mean_ns'] if r['samples'] == 1 else 1)
             self.assertGreaterEqual(r['queue_depth_observed_max'], 1)
             self.assertEqual(r['errors'], 0)
+            self.assertLessEqual(r['queue_samples'], r['samples'])
+            self.assertEqual(r['queue_p99_ns'] is None, r['queue_samples'] == 0)
             devices[r['device']] = devices.get(r['device'], 0) + r['bytes']
         self.assertTrue(any(total == 64 * 65536 for total in devices.values()), devices)
         self.assertEqual(rows[-1]['active_requests'], 0)
@@ -144,6 +146,34 @@ class Stage2Test(unittest.TestCase):
         self.assertTrue(any(r['rss_growth_valid'] and r['rss_growth_bytes_per_sec'] > 0 for r in valid))
         self.report(path, 'MEM_PRESSURE')
         print('MEM faults:', sum(r['faults'] for r in metrics))
+
+    def test_memory_two_windows_separate_cold_start_from_sustained_faults(self):
+        for workload, expected in [('cold', False), ('mem', True)]:
+            with self.subTest(workload=workload):
+                child, _ = self.workload(workload)
+                monitor, path = self.monitor('mem_pressure', 4, '--pid', str(child.pid),
+                                             '--baseline-faults', '100', '--sustain-windows', '2')
+                child.stdin.write('g\n')
+                child.stdin.flush()
+                self.assertEqual(child.wait(timeout=8), 0, child.stderr.read())
+                rows = self.finish(monitor, path)
+                metrics = [r for r in rows if r['event'] == 'mem_metric']
+                self.assertEqual(max(r['fault_streak_windows'] for r in metrics), 2 if expected else 1)
+                self.assertEqual(any(r.get('type') == 'MEM_PRESSURE' for r in rows), expected)
+                path.rename(path.with_name(path.stem + '-' + workload + path.suffix))
+
+    def test_unified_cli_monitor_and_report(self):
+        cli = str(ROOT / 'osmedic')
+        path = self.artifacts / 'unified.jsonl'
+        subprocess.run([cli, 'monitor', '--duration', '2', '--output', str(path)], check=True, timeout=30)
+        report = subprocess.run([cli, 'report', '--input', str(path)],
+                                capture_output=True, text=True, check=True, timeout=15)
+        data = json.loads(report.stdout)
+        self.assertEqual(set(data['system_report']['event_counts']), {'syscall', 'cpu', 'io', 'mem', 'lock'})
+        self.assertFalse(data['collection_tainted'])
+        result = subprocess.run([cli, 'monitor', '--duration', '1', '--output', '/dev/full'],
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
 
     def test_lock_timeouts_eagain_stacks_and_cleanup(self):
         child, identity = self.workload('lock')
@@ -198,6 +228,7 @@ class Stage2Test(unittest.TestCase):
             self.assertTrue(victims)
             self.assertTrue(all(r['pid'] == child.pid and r['key_metrics']['victim_pid'] == child.pid for r in victims))
             self.assertTrue(all(r['key_metrics']['identity_known'] is False for r in victims))
+            self.assertTrue(all(r['key_metrics']['oom_scope'] == 'cgroup' for r in victims))
             self.report(path, 'OOM_KILL')
             print('OOM isolated victim:', child.pid)
         finally:

@@ -24,6 +24,7 @@ struct row {
     unsigned long long generation, address, discriminator;
     unsigned long long samples, total, bytes, errors, peak, above, offcpu;
     unsigned long long eagain, timeouts, interrupted, stack_errors;
+    unsigned long long queue_samples, queue_above;
     unsigned long long buckets[OSMEDIC_FINE_SLOTS];
     unsigned int op;
     char disk[32];
@@ -36,8 +37,10 @@ struct mem_previous {
     struct p2_process key;
     struct p2_mem_stats value;
     unsigned long long rss, sampled_ns;
+    unsigned int fault_streak;
 };
 static struct row *rows;
+static unsigned long long (*queue_buckets)[OSMEDIC_FINE_SLOTS];
 static struct mem_previous *previous;
 static struct io_latency_bpf *io;
 static struct mem_pressure_bpf *mem;
@@ -47,7 +50,8 @@ static bool pretty, histogram;
 static const char *scene;
 static char start[48], end[48];
 static unsigned int duration, interval = 1, pid_filter, min_waiters = 3;
-static double baseline_io_us = 1000, baseline_faults = 1000, wait_ms = 100;
+static unsigned int sustain_windows = 1;
+static double baseline_io_us = 1000, queue_baseline_us, baseline_faults = 1000, wait_ms = 100;
 static unsigned long long aggregation_dropped;
 static int cpus;
 static unsigned long long now_ns;
@@ -118,6 +122,11 @@ static int io_event(void *ctx, void *data, size_t size)
     if (!r) return 0;
     sample(r, e->delta_ns); r->bytes += e->bytes; r->errors += !!e->error;
     r->above += e->delta_ns > baseline_io_us * 5000.0;
+    if (e->queue_ns) {
+        r->queue_samples++;
+        r->queue_above += e->queue_ns > queue_baseline_us * 5000.0;
+        queue_buckets[r - rows][latency_bucket(e->queue_ns)]++;
+    }
     if (e->queue_depth > r->peak) r->peak = e->queue_depth;
     r->op = e->operation; memcpy(r->disk, e->disk, sizeof(r->disk)); return 0;
 }
@@ -156,13 +165,19 @@ static int oom_event(void *ctx, void *data, size_t size)
     (void)ctx;
     if (size != sizeof(struct ev_mem)) return -EINVAL;
     const struct ev_mem *e = data;
-    char metrics[96];
+    char metrics[160];
+    const char *scope = e->oom_scope == OSMEDIC_OOM_CGROUP ? "cgroup" :
+                        e->oom_scope == OSMEDIC_OOM_GLOBAL ? "global" : "unknown";
     now_ns = e->c.ts_ns;
     monitor_timestamp(end, sizeof(end));
-    snprintf(metrics, sizeof(metrics), "\"victim_pid\":%u,\"identity_known\":false", e->c.pid);
-    if (!pretty) { prefix(&e->c, 0, "oom"); fprintf(out, ",\"addr\":\"0x0\",\"identity_known\":false,\"oom_ts_ns\":%llu}\n", e->c.ts_ns); }
-    diagnosis(&e->c, 0, "OOM_KILL", metrics, "", "内核标记了 OOM victim；身份元数据未知",
-              "oom:mark_victim 提供了被选中的 victim PID", "检查进程内存需求及所属 cgroup 限额；区分 cgroup OOM 与全机 OOM");
+    snprintf(metrics, sizeof(metrics), "\"victim_pid\":%u,\"identity_known\":false,\"oom_scope\":\"%s\"", e->c.pid, scope);
+    if (!pretty) {
+        prefix(&e->c, 0, "oom");
+        fprintf(out, ",\"addr\":\"0x0\",\"identity_known\":false,\"oom_ts_ns\":%llu,\"oom_scope\":\"%s\"}\n", e->c.ts_ns, scope);
+    }
+    diagnosis(&e->c, 0, "OOM_KILL", metrics, "", "内核选中了 OOM 受害进程",
+              e->oom_scope ? "已关联 mark_victim 与同线程 out_of_memory 上下文" : "mark_victim 提供受害 PID，缺少对应的 OOM 上下文",
+              "按 OOM 范围核查 cgroup 限额、内存回收和分配约束");
     return ferror(out) ? -EIO : 0;
 }
 static void emit_histogram(const struct row *r)
@@ -199,19 +214,36 @@ static int emit_rows(double seconds, bool incomplete)
         unsigned long long p99 = monitor_p99(r->buckets, OSMEDIC_FINE_SLOTS, r->samples) * 1000;
         char metrics[1024], related[256];
         if (io) {
-            snprintf(metrics, sizeof(metrics), "\"p99_ns\":%llu,\"baseline_p99_ns\":%.0f,\"iops\":%.3f,\"device\":\"%u:%u\",\"samples\":%llu,\"over_threshold_samples\":%llu",
+            bool service_slow = r->samples >= 20 && r->above > r->samples / 100;
+            bool queue_slow = r->queue_samples >= 20 && r->queue_above > r->queue_samples / 100;
+            const char *component = queue_slow ? (service_slow ? "both" : "queue") :
+                                     service_slow ? "service" : "none";
+            char queue_p99[32] = "null";
+            if (r->queue_samples)
+                snprintf(queue_p99, sizeof(queue_p99), "%llu",
+                         monitor_p99(queue_buckets[i], OSMEDIC_FINE_SLOTS, r->queue_samples) * 1000);
+            snprintf(metrics, sizeof(metrics),
+                     "\"p99_ns\":%llu,\"baseline_p99_ns\":%.0f,\"iops\":%.3f,\"device\":\"%u:%u\",\"samples\":%llu,\"over_threshold_samples\":%llu,"
+                     "\"queue_p99_ns\":%s,\"queue_baseline_p99_ns\":%.0f,\"queue_samples\":%llu,\"queue_over_threshold_samples\":%llu,\"latency_component\":\"%s\"",
                      p99, baseline_io_us * 1000, r->samples / seconds,
-                     (unsigned int)(r->address >> 32), (unsigned int)r->address, r->samples, r->above);
+                     (unsigned int)(r->address >> 32), (unsigned int)r->address, r->samples, r->above,
+                     queue_p99, queue_baseline_us * 1000, r->queue_samples, r->queue_above, component);
             snprintf(related, sizeof(related), ",{\"kind\":\"device\",\"name\":\"%u:%u\"}", (unsigned int)(r->address >> 32), (unsigned int)r->address);
             if (pretty) fprintf(out, "IO   pid=%u dev=%u:%u %-5s n=%llu mean_ns=%llu p99_ns=%llu q=%llu\n",
                                 r->c.pid, (unsigned int)(r->address >> 32), (unsigned int)r->address, r->op ? "write" : "read", r->samples, r->samples ? r->total / r->samples : 0, p99, r->peak);
             else {
                 prefix(&r->c, r->generation, "io_metric"); fprintf(out, ",%s,\"operation\":\"%s\",\"bytes\":%llu,\"mean_ns\":%llu,\"errors\":%llu,\"queue_depth_observed_max\":%llu,\"disk\":",
                     metrics, r->op ? "write" : "read", r->bytes, r->samples ? r->total / r->samples : 0, r->errors, r->peak);
-                write_json_string(out, r->disk, sizeof(r->disk)); emit_histogram(r); fprintf(out, ",\"window_incomplete\":%s}\n", incomplete ? "true" : "false");
+                write_json_string(out, r->disk, sizeof(r->disk)); emit_histogram(r);
+                fprintf(out, ",\"queue_p99_overflow\":%s,\"window_incomplete\":%s}\n",
+                        queue_buckets[i][OSMEDIC_FINE_SLOTS - 1] > r->queue_samples / 100 ? "true" : "false",
+                        incomplete ? "true" : "false");
             }
-            if (!incomplete && r->op == 1 && r->samples >= 20 && r->above > r->samples / 100)
-                diagnosis(&r->c, r->generation, "IO_JITTER", metrics, related, "该进程下发的写请求延迟尾部超过配置基线", "同进程、同设备至少20个完成请求；精确超阈值计数满足 P99 判定", "核查设备负载、限流及业务时延；下发者可能是内核回写线程，不能直接推断文件归属");
+            memset(queue_buckets[i], 0, sizeof(queue_buckets[i]));
+            if (!incomplete && r->op == 1 && (service_slow || queue_slow))
+                diagnosis(&r->c, r->generation, "IO_JITTER", metrics, related, "该进程下发的写请求尾延迟超过基线倍率",
+                          "按进程实例与设备分别计算入队到下发、下发到完成的超阈值样本",
+                          "核查设备负载、限流及应用端延迟；下发者可能是内核回写线程");
         } else {
             snprintf(metrics, sizeof(metrics), "\"wait_ns_total\":%llu,\"waiter_count\":%llu,\"uaddr\":\"0x%llx\",\"samples\":%llu,\"p99_ns\":%llu", r->total, r->peak, r->address, r->samples, p99);
             snprintf(related, sizeof(related), ",{\"kind\":\"lock\",\"uaddr\":\"0x%llx\"}", r->address);
@@ -294,7 +326,10 @@ static int emit_memory(double seconds, bool incomplete)
         bool rss_valid = read_rss(&key, &rss);
         bool growth_valid = rss_valid && prev->rss_valid && now_ns > prev->sampled_ns;
         double growth = growth_valid ? ((long long)rss - (long long)prev->rss) / ((now_ns - prev->sampled_ns) / 1e9) : 0;
-        *prev = (struct mem_previous){true, rss_valid, key, total, rss, now_ns};
+        unsigned int streak = 0;
+        if (!incomplete && !aggregation_dropped && faults / seconds > baseline_faults * 5)
+            streak = prev->fault_streak < UINT_MAX ? prev->fault_streak + 1 : UINT_MAX;
+        *prev = (struct mem_previous){true, rss_valid, key, total, rss, now_ns, streak};
         if (!faults && !calls && !failures && !rss_valid) continue;
         if (pretty) fprintf(out, "MEM  pid=%u faults/s=%.2f mmap=%llu failures=%llu RSS=%s%llu\n", key.pid, faults / seconds, calls, failures, rss_valid ? "" : "unknown:", rss);
         else {
@@ -304,12 +339,16 @@ static int emit_memory(double seconds, bool incomplete)
             if (rss_valid) fprintf(out, "%llu", rss); else fputs("null", out);
             fprintf(out, ",\"rss_growth_valid\":%s,\"rss_growth_bytes_per_sec\":", growth_valid ? "true" : "false");
             if (growth_valid) fprintf(out, "%.3f", growth); else fputs("null", out);
-            fprintf(out, ",\"window_incomplete\":%s}\n", incomplete ? "true" : "false");
+            fprintf(out, ",\"fault_streak_windows\":%u,\"fault_sustain_windows\":%u,\"window_incomplete\":%s}\n",
+                    streak, sustain_windows, incomplete ? "true" : "false");
         }
-        if (!incomplete && faults / seconds > baseline_faults * 5) {
+        if (streak >= sustain_windows) {
             char metrics[256];
-            snprintf(metrics, sizeof(metrics), "\"faults_per_sec\":%.3f,\"baseline_faults_per_sec\":%.3f,\"top_pid\":%u", faults / seconds, baseline_faults, key.pid);
-            diagnosis(&total.c, key.start_ns, "MEM_PRESSURE", metrics, "", "进程用户态缺页率超过配置基线", "用户态缺页异常计数；大块 mmap/RSS 见同窗口 mem_metric，不能仅凭缺页率断言物理内存耗尽", "检查工作集变化、mmap 行为和 cgroup 内存限额");
+            snprintf(metrics, sizeof(metrics), "\"faults_per_sec\":%.3f,\"baseline_faults_per_sec\":%.3f,\"top_pid\":%u,\"fault_streak_windows\":%u,\"fault_sustain_windows\":%u",
+                     faults / seconds, baseline_faults, key.pid, streak, sustain_windows);
+            diagnosis(&total.c, key.start_ns, "MEM_PRESSURE", metrics, "", "同一进程的用户态缺页率达到持续异常条件",
+                      "连续窗口缺页率超过阈值；大块 mmap 和 RSS 见同窗 mem_metric",
+                      "检查工作集变化、mmap 行为和 cgroup 内存限额");
         }
     }
     result = errno == ENOENT ? 0 : -1;
@@ -343,6 +382,7 @@ int main(int argc, char **argv)
         {"output", required_argument, NULL, 'o'}, {"pid", required_argument, NULL, 'p'},
         {"pretty", no_argument, NULL, 'P'}, {"histogram", no_argument, NULL, 'H'},
         {"baseline-p99-us", required_argument, NULL, 'b'}, {"baseline-faults", required_argument, NULL, 'f'},
+        {"queue-baseline-p99-us", required_argument, NULL, 'q'}, {"sustain-windows", required_argument, NULL, 's'},
         {"min-waiters", required_argument, NULL, 'n'}, {"wait-ms", required_argument, NULL, 'w'},
         {"help", no_argument, NULL, 'h'}, {0, 0, 0, 0}
     };
@@ -352,7 +392,7 @@ int main(int argc, char **argv)
     ring_buffer_sample_fn callback;
     out = stdout;
     scene = !strcmp(OSMEDIC_NAME, "io_latency") ? "io" : !strcmp(OSMEDIC_NAME, "mem_pressure") ? "mem" : "lock";
-    while ((opt = getopt_long(argc, argv, "d:i:o:p:PHb:f:n:w:h", opts, NULL)) != -1) {
+    while ((opt = getopt_long(argc, argv, "d:i:o:p:PHb:f:q:s:n:w:h", opts, NULL)) != -1) {
         switch (opt) {
         case 'd': if (monitor_parse_uint(optarg, &duration, 86400, true)) goto usage; break;
         case 'i': if (monitor_parse_uint(optarg, &interval, 86400, false)) goto usage; break;
@@ -362,6 +402,8 @@ int main(int argc, char **argv)
         case 'H': histogram = true; break;
         case 'b': if (strcmp(scene, "io") || threshold(optarg, &baseline_io_us)) goto usage; break;
         case 'f': if (strcmp(scene, "mem") || threshold(optarg, &baseline_faults)) goto usage; break;
+        case 'q': if (strcmp(scene, "io") || threshold(optarg, &queue_baseline_us)) goto usage; break;
+        case 's': if (strcmp(scene, "mem") || monitor_parse_uint(optarg, &sustain_windows, 86400, false)) goto usage; break;
         case 'n': if (strcmp(scene, "lock") || monitor_parse_uint(optarg, &min_waiters, 16384, false)) goto usage; break;
         case 'w': if (strcmp(scene, "lock") || threshold(optarg, &wait_ms)) goto usage; break;
         case 'h': result = 0; goto usage;
@@ -369,6 +411,7 @@ int main(int argc, char **argv)
         }
     }
     if (optind != argc) goto usage;
+    if (!queue_baseline_us) queue_baseline_us = baseline_io_us;
     if (strcmp(path, "-")) { out = fopen(path, "a"); if (!out) { perror(path); goto done; } }
     signal(SIGINT, monitor_signal); signal(SIGTERM, monitor_signal); signal(SIGPIPE, SIG_IGN);
     if (!strcmp(scene, "mem"))
@@ -376,7 +419,10 @@ int main(int argc, char **argv)
     else
         rows = calloc(P2_ROWS, sizeof(*rows));
 
-    if (!rows && !previous) {
+    if (!strcmp(scene, "io"))
+        queue_buckets = calloc(P2_ROWS, sizeof(*queue_buckets));
+
+    if ((!rows && !previous) || (!strcmp(scene, "io") && !queue_buckets)) {
         perror("calloc");
         goto done;
     }
@@ -388,6 +434,10 @@ int main(int argc, char **argv)
     } else if (!strcmp(scene, "mem")) {
         mem = mem_pressure_bpf__open(); if (!mem) goto done;
         mem->rodata->target_pid = pid_filter; mem->rodata->ignored_pid = getpid();
+        if (libbpf_find_vmlinux_btf_id("out_of_memory", BPF_TRACE_FENTRY) <= 0) {
+            bpf_program__set_autoload(mem->progs.oom_enter, false);
+            bpf_program__set_autoload(mem->progs.oom_exit, false);
+        }
         cpus = libbpf_num_possible_cpus(); if (cpus <= 0) goto done;
         if (mem_pressure_bpf__load(mem) || mem_pressure_bpf__attach(mem)) goto done;
         event_fd = bpf_map__fd(mem->maps.events); callback = oom_event;
@@ -417,11 +467,11 @@ int main(int argc, char **argv)
     result = 0;
     goto done;
 usage:
-    fprintf(stderr, "%s [--duration SEC] [--interval SEC] [--pid PID] [--output FILE|-] [--pretty] [--histogram]\nIO: --baseline-p99-us US; MEM: --baseline-faults RATE; LOCK: --min-waiters N --wait-ms MS\n", OSMEDIC_NAME);
+    fprintf(stderr, "%s [--duration SEC] [--interval SEC] [--pid PID] [--output FILE|-] [--pretty] [--histogram]\nIO: --baseline-p99-us US --queue-baseline-p99-us US; MEM: --baseline-faults RATE --sustain-windows N; LOCK: --min-waiters N --wait-ms MS\n", OSMEDIC_NAME);
 done:
     ring_buffer__free(ring);
     io_latency_bpf__destroy(io); mem_pressure_bpf__destroy(mem); lock_contention_bpf__destroy(lock);
-    free(rows); free(previous);
+    free(rows); free(previous); free(queue_buckets);
     if (out && out != stdout && fclose(out)) result = 1;
     else if (out == stdout && fflush(out)) result = 1;
     return result;

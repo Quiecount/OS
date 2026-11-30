@@ -4,7 +4,7 @@ import json
 import os
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
-from analysis.io_memory_rca import analyze, CANDIDATES
+from analysis.io_memory_rca import analyze, CANDIDATES, CODES_BY_TYPE
 
 MAX_RESPONSE = 1024 * 1024
 
@@ -55,7 +55,7 @@ def call_model(system):
             raise ValueError('模型引用未知或重复异常')
         seen.add(identifier)
         source = known[identifier]
-        allowed = ({'IO_LATENCY_UNEXPLAINED', 'IO_ERROR_OBSERVED', 'IO_QUEUE_PRESSURE'} if source['type'] == 'IO_JITTER' else {'PAGE_FAULT_ACTIVITY', 'WORKING_SET_GROWTH'} if source['type'] == 'MEM_PRESSURE' else {'OOM_CAUSE_UNDETERMINED'})
+        allowed = CODES_BY_TYPE[source['type']]
         refs = item['evidence_ids']
         if (item['type'] != source['type'] or item['root_cause_code'] not in allowed
             or not isinstance(refs, list) or not refs or any(not isinstance(r, str) for r in refs)

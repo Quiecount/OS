@@ -29,7 +29,7 @@ eBPF 探针采数据 → C 加载器按窗口汇总并判定规则 → JSONL →
 ```
 
 阶段 2 的五场景功能回归已在 openEuler 24.03 LTS / 6.6 / x86_64 完成。
-阶段 3 将补正常负载基线与统一 CLI，后续再评估 LLM 报告层和完整运行开销。
+阶段 3 提供统一监控、正常负载基线与离线报告，细化 I/O 延迟时段和 OOM 范围。
 
 [阶段成果总结](docs/成果总结.md)汇总场景三、四的实机准确性、性能开销和逐轮证据。
 
@@ -43,7 +43,20 @@ make check                      # 五场景构建与用户态单元测试
 sudo bash test.sh               # 五场景注入与自动判定
 ```
 
-下面以 I/O 为例。先在一个终端启动采集：
+在同一台机器上保持已知正常的负载，先采集 10 分钟。之后可复用基线监控待诊断负载。
+
+```bash
+sudo ./osmedic monitor --duration 600 --output normal.jsonl
+sudo ./osmedic baseline --input normal.jsonl --output baseline.json
+sudo ./osmedic monitor --duration 60 --baseline baseline.json --output events.jsonl
+sudo ./osmedic report --input events.jsonl --output diagnosis.json
+```
+
+`monitor` 默认采集全部五个场景，使用 `--scene io` 或 `--scene mem` 可单独采集。默认窗口为 1 秒，复用基线时窗口长度须一致。
+省略 `--duration` 可持续采集，按 Ctrl+C 结束。省略 `--output` 可实时看到 JSONL，指定文件时在正常退出后发布。
+基线按指标统计正常窗口的 P95，从启动日志可看到覆盖的指标。有效窗口不足的指标沿用采集器默认阈值。
+
+需要手动演示 I/O 规则时，可直接启动原采集器：
 
 ```bash
 sudo ./build/io_latency --duration 20 --baseline-p99-us 125 --histogram > /tmp/osmedic-io.jsonl
@@ -53,7 +66,7 @@ sudo ./build/io_latency --duration 20 --baseline-p99-us 125 --histogram > /tmp/o
 
 ```bash
 bash faults/03_io.sh 5
-python3 analysis/collector.py --input /tmp/osmedic-io.jsonl
+./osmedic report --input /tmp/osmedic-io.jsonl
 ```
 
 演示值 `125 μs` 用于观察规则通路。判断日常负载时，需在同一台机器上采集正常基线。
@@ -66,7 +79,8 @@ JSONL 中 `io_metric` 是测量值，`diagnosis` 是规则命中的诊断，`tel
 |---|---|
 | `src/probes/` | 内核发生了什么，如何记录和配对事件 |
 | `src/loader/` | 怎么把事件变成窗口指标，何时产生诊断 |
-| `analysis/collector.py` | 怎么将 JSONL 中的诊断汇总成报告 |
+| `analysis/diagnostic_engine.py` | 怎么启动各场景、保存和复用基线、生成报告 |
+| `analysis/collector.py`、`analysis/io_memory_rca.py` | 怎么汇总诊断、关联 I/O 与内存证据 |
 | `faults/`、`tests/` | 怎么制造可控负载和核对观测结果 |
 
 - [五场景代码导读](docs/系统设计_五场景总体框架.md)、[参数与验收证据](docs/阶段2_五场景实现与验收.md)、[接口契约](docs/接口契约.md)

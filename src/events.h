@@ -43,13 +43,16 @@ struct ev_io {
     unsigned long long bytes;
     unsigned int major, minor, operation, queue_depth, error;
     char disk[32];
+    unsigned long long queue_ns;   // 最后一次入队→下发；0 表示未配对
 };
 
 // 场景 4：内存抖动 / OOM 风险
+enum oom_scope { OSMEDIC_OOM_UNKNOWN, OSMEDIC_OOM_GLOBAL, OSMEDIC_OOM_CGROUP };
 struct ev_mem {
     struct ev_common c;
     unsigned long addr;         // 缺页地址
     unsigned int kind;          // 1 = OOM victim；缺页/mmap 走累计 map
+    unsigned int oom_scope;
 };
 
 // 场景 5：锁竞争

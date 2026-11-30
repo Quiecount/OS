@@ -17,6 +17,30 @@ struct {
 } mmaps SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 256 * 1024); } events SEC(".maps");
 
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH); __uint(max_entries, 64);
+    __type(key, __u64); __type(value, __u32);
+} oom_contexts SEC(".maps");
+
+SEC("fentry/out_of_memory")
+int BPF_PROG(oom_enter, struct oom_control *oc)
+{
+    __u64 key = bpf_get_current_pid_tgid();
+    struct mem_cgroup *memcg = NULL;
+    if (BPF_CORE_READ_INTO(&memcg, oc, memcg)) return 0;
+    __u32 scope = memcg ? OSMEDIC_OOM_CGROUP : OSMEDIC_OOM_GLOBAL;
+    bpf_map_update_elem(&oom_contexts, &key, &scope, BPF_ANY);
+    return 0;
+}
+
+SEC("fexit/out_of_memory")
+int BPF_PROG(oom_exit)
+{
+    __u64 key = bpf_get_current_pid_tgid();
+    bpf_map_delete_elem(&oom_contexts, &key);
+    return 0;
+}
+
 static __always_inline struct p2_mem_stats *stats(struct p2_process *key)
 {
     struct task_struct *task = (void *)bpf_get_current_task_btf();
@@ -89,6 +113,9 @@ int BPF_PROG(oom, int pid)
     }
     __builtin_memset(e, 0, sizeof(*e));
     e->c.ts_ns = bpf_ktime_get_ns(); e->c.pid = pid; e->kind = 1;
+    __u64 key = bpf_get_current_pid_tgid();
+    __u32 *scope = bpf_map_lookup_elem(&oom_contexts, &key);
+    if (scope) e->oom_scope = *scope;
     /* tracepoint 只给 victim PID；禁止从 current 伪造 victim 的 uid/comm。 */
     bpf_ringbuf_submit(e, 0);
     return 0;
