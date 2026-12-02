@@ -59,7 +59,12 @@ struct ev_lock {
     // 2026-11-25 追加（只加不改）：enter→exit 配对计时后才有意义；ts_ns = exit 时刻
     unsigned long long duration_ns;    // 本次 futex 调用耗时（仅耗时 >= 阈值的事件才上报）
     unsigned int tid;                  // 线程 ID：锁竞争的排队者是线程，pid(tgid) 无法区分
-    // 后续增强（打磨期）：stackid 等待栈聚合，见 docs/开发指南_场景5_锁竞争.md §七
+    // 2026-11-30 增强轮追加（契约 v1.2，字段名对齐 dev/yu v1.3）：
+    unsigned long long process_start_ns; // 进程 leader start_boottime，防 pid 复用混淆聚合
+    unsigned int waiter_count;           // 进入时刻同锁在途 WAIT 数（并发证据）
+    int stack_id;                        // 用户等待栈 ID（-1 = 取栈失败；帧见 lock_stack 行）
+    unsigned long long offcpu_ns;        // 本次等待期间 off-CPU 累计（纳秒）
+    int ret;                             // futex 返回值（0 / -ETIMEDOUT / -EINTR …分类用）
 };
 
 #endif /* EVENTS_H */

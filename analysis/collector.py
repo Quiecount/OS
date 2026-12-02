@@ -30,9 +30,12 @@ def main():
 
     counts = defaultdict(int)      # 场景 → 事件总数
     by_pid = defaultdict(int)      # (场景, pid) → 事件数
-    # 场景5 骨架级聚合：锁地址 → 等待统计（键名对齐接口契约 §4.2 LOCK_CONTENTION）
+    # 场景5 聚合：锁地址 → 等待统计（键名对齐接口契约 §4.2 LOCK_CONTENTION）
     lock_stats = defaultdict(
-        lambda: {"count": 0, "wait_ns_total": 0, "wait_ns_max": 0, "waiters": set()})
+        lambda: {"count": 0, "wait_ns_total": 0, "wait_ns_max": 0, "waiters": set(),
+                 "waiter_count_max": 0, "offcpu_ns_total": 0, "timeout_count": 0})
+    lock_health = {}      # type=health 行 → 数据完整性（阶段 3 据此标记窗口不完整）
+    lock_stacks = {}      # lock_stack 行 → stack_id → 帧列表（未符号化 hex 地址）
 
     stream = sys.stdin if args.input == "-" else open(args.input, encoding="utf-8")
     for line in stream:
@@ -45,6 +48,15 @@ def main():
             continue  # 跳过非 JSON 行（例如加载器的提示文本）
 
         scene = evt.get("scene", "unknown")
+
+        # 附属行（契约 v1.2）：health / lock_stack 不计入事件统计
+        if scene == "lock" and evt.get("type") == "health":
+            lock_health["ringbuf_dropped"] = evt.get("ringbuf_dropped", 0)
+            continue
+        if scene == "lock_stack":
+            lock_stacks[evt.get("stack_id")] = evt.get("frames", [])
+            continue
+
         counts[scene] += 1
         by_pid[(scene, evt.get("pid"))] += 1
 
@@ -63,6 +75,11 @@ def main():
             st["wait_ns_max"] = max(st["wait_ns_max"], d)
             # 排队者是线程：优先用 tid 区分（同进程多线程 pid 相同）
             st["waiters"].add(evt.get("tid", evt.get("pid")))
+            # v1.2 增强字段：并发峰值 / off-CPU 累计 / 超时计数
+            st["waiter_count_max"] = max(st["waiter_count_max"], evt.get("waiter_count") or 0)
+            st["offcpu_ns_total"] += evt.get("offcpu_ns") or 0
+            if (evt.get("ret") or 0) < 0:
+                st["timeout_count"] += 1
 
     # TODO(阶段3)：与正常负载基线对比 → 命中规则 → 组装七字段报告
     #   （异常类型/关联对象/关键指标/时间窗口/疑似根因/证据链/建议结论，
@@ -84,10 +101,17 @@ def main():
                 "wait_ns_total": st["wait_ns_total"],
                 "wait_ns_max": st["wait_ns_max"],
                 "waiter_count": len(st["waiters"]),
+                "waiter_count_max": st["waiter_count_max"],
+                "offcpu_ns_total": st["offcpu_ns_total"],
+                "timeout_count": st["timeout_count"],
             }
             for uaddr, st in sorted(lock_stats.items(),
                                     key=lambda kv: -kv[1]["wait_ns_total"])[:5]
         ],
+        # v1.2 附属数据：等待栈（stack_id → 帧，未符号化）与采集完整性
+        "lock_stacks": {sid: frames for sid, frames in
+                        list(lock_stacks.items())[:5]},
+        "lock_health": lock_health,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
