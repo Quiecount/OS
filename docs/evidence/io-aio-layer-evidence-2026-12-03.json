@@ -1,0 +1,106 @@
+{
+  "steady": {
+    "events": 450,
+    "paired": 450,
+    "ms": {
+      "submit_to_aio_complete": {
+        "p50": 0.712605,
+        "p99": 1.493811
+      },
+      "aio_complete_to_reap": {
+        "p50": 0.049405,
+        "p99": 0.135522
+      },
+      "submit_to_reap": {
+        "p50": 0.76441,
+        "p99": 1.57443
+      },
+      "aio_complete_to_getevents_entry": {
+        "p50": 0.0,
+        "p99": 0.0
+      }
+    },
+    "slowest_1pct_component_ms": {
+      "kernel_p50": 2.717147,
+      "reap_p50": 0.044934
+    }
+  },
+  "normal-mid": {
+    "events": 1200,
+    "paired": 1200,
+    "ms": {
+      "submit_to_aio_complete": {
+        "p50": 0.608482,
+        "p99": 1.065141
+      },
+      "aio_complete_to_reap": {
+        "p50": 0.043797,
+        "p99": 0.139113
+      },
+      "submit_to_reap": {
+        "p50": 0.660529,
+        "p99": 1.170465
+      },
+      "aio_complete_to_getevents_entry": {
+        "p50": 0.0,
+        "p99": 0.0
+      }
+    },
+    "slowest_1pct_component_ms": {
+      "kernel_p50": 1.346703,
+      "reap_p50": 0.057146
+    }
+  },
+  "stress": {
+    "events": 30000,
+    "paired": 30000,
+    "ms": {
+      "submit_to_aio_complete": {
+        "p50": 0.193351,
+        "p99": 2.561102
+      },
+      "aio_complete_to_reap": {
+        "p50": 0.017706,
+        "p99": 5.005173
+      },
+      "submit_to_reap": {
+        "p50": 0.211117,
+        "p99": 6.443286
+      },
+      "aio_complete_to_getevents_entry": {
+        "p50": 0.00448,
+        "p99": 5.003316
+      }
+    },
+    "slowest_1pct_component_ms": {
+      "kernel_p50": 1.748388,
+      "reap_p50": 6.862672
+    }
+  },
+  "saturation": {
+    "events": 14580,
+    "paired": 14580,
+    "ms": {
+      "submit_to_aio_complete": {
+        "p50": 1.817583,
+        "p99": 3.59062
+      },
+      "aio_complete_to_reap": {
+        "p50": 11.015086,
+        "p99": 18.385166
+      },
+      "submit_to_reap": {
+        "p50": 12.581372,
+        "p99": 20.489905
+      },
+      "aio_complete_to_getevents_entry": {
+        "p50": 11.01099,
+        "p99": 18.374889
+      }
+    },
+    "slowest_1pct_component_ms": {
+      "kernel_p50": 2.401264,
+      "reap_p50": 25.070215
+    }
+  }
+}

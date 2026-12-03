@@ -127,3 +127,77 @@ int BPF_PROG(record_requeue, struct request *rq)
     }
     return 0;
 }
+
+
+/* Native AIO completion is published independently of block completion.
+ * Match the returned event in the same kernel AIO context. */
+struct aio_event_key { __u64 context, obj, data; };
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH); __uint(max_entries, 32768);
+    __type(key, struct aio_event_key); __type(value, __u64);
+} aio_completed SEC(".maps");
+
+__u64 aio_unmatched, aio_unreadable, aio_oversize_batches;
+
+SEC("fentry/aio_complete")
+int BPF_PROG(record_aio_complete, struct aio_kiocb *req)
+{
+    struct aio_event_key key = {};
+    __u64 stamp = bpf_ktime_get_ns();
+    key.context = (__u64)BPF_CORE_READ(req, ki_ctx);
+    key.obj = BPF_CORE_READ(req, ki_res.obj);
+    key.data = BPF_CORE_READ(req, ki_res.data);
+    if (key.obj && bpf_map_update_elem(&aio_completed, &key, &stamp, BPF_ANY))
+        __sync_fetch_and_add(&aio_unreadable, 1);
+    return 0;
+}
+
+struct reap_batch {
+    struct ev_io sample;
+    struct io_event *user_events;
+    __u64 context;
+};
+
+static long record_reaped(unsigned int index, void *data)
+{
+    struct reap_batch *batch = data;
+    struct io_event event;
+    if (bpf_probe_read_user(&event, sizeof(event), batch->user_events + index)) {
+        __sync_fetch_and_add(&aio_unreadable, 1);
+        return 0;
+    }
+    struct aio_event_key key = {batch->context, event.obj, event.data};
+    __u64 *stamp = bpf_map_lookup_elem(&aio_completed, &key);
+    if (!stamp) {
+        __sync_fetch_and_add(&aio_unmatched, 1);
+        return 0;
+    }
+    if (*stamp <= batch->sample.c.ts_ns) {
+        batch->sample.delta_ns = batch->sample.c.ts_ns - *stamp;
+        if (bpf_ringbuf_output(&events, &batch->sample, sizeof(batch->sample), 0))
+            __sync_fetch_and_add(&ringbuf_dropped, 1);
+    }
+    bpf_map_delete_elem(&aio_completed, &key);
+    return 0;
+}
+
+SEC("fexit/aio_read_events_ring")
+int BPF_PROG(record_aio_reap, struct kioctx *aio_ctx, struct io_event *events_ptr, long nr, long ret)
+{
+    __u32 pid = bpf_get_current_pid_tgid() >> 32;
+    if (ret <= 0 || (target_pid && target_pid != pid)) return 0;
+    if (ret > 128) {
+        __sync_fetch_and_add(&aio_oversize_batches, 1);
+        return 0;
+    }
+    struct task_struct *task = (void *)bpf_get_current_task_btf();
+    struct reap_batch batch = {.user_events = events_ptr, .context = (__u64)aio_ctx};
+    batch.sample.operation = OSMEDIC_IO_AIO_REAP;
+    batch.sample.c.ts_ns = bpf_ktime_get_ns();
+    batch.sample.c.pid = pid;
+    batch.sample.c.uid = (__u32)bpf_get_current_uid_gid();
+    batch.sample.process_start_ns = BPF_CORE_READ(task, group_leader, start_boottime);
+    bpf_get_current_comm(batch.sample.c.comm, sizeof(batch.sample.c.comm));
+    bpf_loop((__u32)ret, record_reaped, &batch, 0);
+    return 0;
+}

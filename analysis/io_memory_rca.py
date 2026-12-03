@@ -7,12 +7,14 @@ from analysis.collector import collect
 CODES_BY_TYPE = {
     'IO_JITTER': {'IO_LATENCY_UNEXPLAINED', 'IO_ERROR_OBSERVED', 'IO_QUEUE_PRESSURE',
                   'IO_SERVICE_DELAY', 'IO_QUEUE_AND_SERVICE_DELAY'},
+    'AIO_COMPLETION_WAIT': {'IO_AIO_REAP_DELAY'},
     'MEM_PRESSURE': {'PAGE_FAULT_ACTIVITY', 'WORKING_SET_GROWTH'},
     'OOM_KILL': {'OOM_CAUSE_UNDETERMINED', 'OOM_CGROUP', 'OOM_GLOBAL'},
 }
 CANDIDATES = set().union(*CODES_BY_TYPE.values())
 FIELDS = {'scene', 'event', 'pid', 'uid', 'comm', 'process_start_ns', 'window', 'type',
           'key_metrics', 'device', 'operation', 'samples', 'p99_ns', 'mean_ns', 'iops',
+          'over_threshold_samples', 'threshold_ns',
           'errors', 'queue_depth_observed_max', 'queue_samples', 'queue_p99_ns',
           'queue_over_threshold_samples', 'faults_per_sec', 'large_mmap_calls',
           'large_mmap_failures', 'rss_valid', 'rss_growth_valid', 'rss_bytes',
@@ -75,8 +77,8 @@ def analyze(rows):
     indexed = defaultdict(list)
     for row in rows:
         kind = row.get('event')
-        if kind == 'mem_metric':
-            indexed[object_key(row)].append(row)
+        if kind in {'mem_metric', 'aio_reap_metric'}:
+            indexed[object_key(row, kind)].append(row)
         elif kind == 'io_metric' and row.get('operation') == 'write':
             indexed[object_key(row, row.get('device'))].append(row)
 
@@ -90,8 +92,13 @@ def analyze(rows):
             metrics = indexed[object_key(row, row.get('key_metrics', {}).get('device'))]
             code, explanation = io_candidate(row, metrics)
             missing = ['设备利用率和限流配置', '文件与业务写入者关联']
+        elif kind == 'AIO_COMPLETION_WAIT':
+            metrics = indexed[object_key(row, 'aio_reap_metric')]
+            code = 'IO_AIO_REAP_DELAY'
+            explanation = 'Linux AIO 已完成的请求等待进程取回结果，尾延迟超过阈值。'
+            missing = ['应用取回结果的频率、批次和线程调度']
         elif kind == 'MEM_PRESSURE':
-            metrics = indexed[object_key(row)]
+            metrics = indexed[object_key(row, 'mem_metric')]
             code, explanation = memory_candidate(metrics)
             missing = ['缺页类型和回收压力', '工作集和映射的跨窗变化']
         else:

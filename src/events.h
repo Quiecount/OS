@@ -36,6 +36,7 @@ struct ev_cpu {
 };
 
 // 场景 3：I/O 延迟抖动 / 阻塞等待
+#define OSMEDIC_IO_AIO_REAP 2
 struct ev_io {
     struct ev_common c;
     unsigned long long delta_ns;    // issue→最终 complete 延迟

@@ -26,6 +26,18 @@ class RcaTest(unittest.TestCase):
         data[1]['process_start_ns'] = 8
         self.assertEqual(analyze(data)['findings'][0]['root_cause_code'], 'IO_LATENCY_UNEXPLAINED')
 
+    def test_aio_findings_match_process_instance_and_window(self):
+        diagnosis, metric = rows()
+        diagnosis.update(type='AIO_COMPLETION_WAIT',
+                         key_metrics={'samples': 80, 'p99_ns': 5000000,
+                                      'over_threshold_samples': 2, 'threshold_ns': 3000000})
+        metric.update(event='aio_reap_metric', samples=80, p99_ns=5000000)
+        wrong_process = {**metric, 'process_start_ns': 8}
+        finding = analyze([diagnosis, wrong_process, metric])['findings'][0]
+        self.assertEqual(finding['root_cause_code'], 'IO_AIO_REAP_DELAY')
+        self.assertEqual(len(finding['evidence']), 2)
+        self.assertEqual(finding['evidence'][1]['data']['event'], 'aio_reap_metric')
+
     def test_disabled_does_not_call_api(self):
         def forbidden(_):
             self.fail('不能调用API')

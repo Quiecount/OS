@@ -52,7 +52,9 @@ static char start[48], end[48];
 static unsigned int duration, interval = 1, pid_filter, min_waiters = 3;
 static unsigned int sustain_windows = 1;
 static double baseline_io_us = 1000, queue_baseline_us, baseline_faults = 1000, wait_ms = 100;
-static unsigned long long aggregation_dropped;
+static unsigned long long aggregation_dropped, aio_bad_previous;
+static bool aio_enabled;
+static double aio_reap_threshold_us = 3000;
 static int cpus;
 static unsigned long long now_ns;
 static void emit_stacks(const struct row *r);
@@ -120,7 +122,13 @@ static int io_event(void *ctx, void *data, size_t size)
     struct row *r = find_row(&e->c, e->process_start_ns,
                              ((unsigned long long)e->major << 32) | e->minor, e->operation);
     if (!r) return 0;
-    sample(r, e->delta_ns); r->bytes += e->bytes; r->errors += !!e->error;
+    r->op = e->operation;
+    sample(r, e->delta_ns);
+    if (e->operation == OSMEDIC_IO_AIO_REAP) {
+        r->above += e->delta_ns > aio_reap_threshold_us * 1000.0;
+        return 0;
+    }
+    r->bytes += e->bytes; r->errors += !!e->error;
     r->above += e->delta_ns > baseline_io_us * 5000.0;
     if (e->queue_ns) {
         r->queue_samples++;
@@ -128,7 +136,7 @@ static int io_event(void *ctx, void *data, size_t size)
         queue_buckets[r - rows][latency_bucket(e->queue_ns)]++;
     }
     if (e->queue_depth > r->peak) r->peak = e->queue_depth;
-    r->op = e->operation; memcpy(r->disk, e->disk, sizeof(r->disk)); return 0;
+    memcpy(r->disk, e->disk, sizeof(r->disk)); return 0;
 }
 static int lock_event(void *ctx, void *data, size_t size)
 {
@@ -206,12 +214,34 @@ static void emit_stacks(const struct row *r)
     }
     fputc(']', out);
 }
-static int emit_rows(double seconds, bool incomplete)
+static void emit_aio(const struct row *r, unsigned long long p99, bool incomplete)
+{
+    char metrics[256];
+    snprintf(metrics, sizeof(metrics),
+             "\"p99_ns\":%llu,\"samples\":%llu,\"over_threshold_samples\":%llu,\"threshold_ns\":%.0f",
+             p99, r->samples, r->above, aio_reap_threshold_us * 1000);
+    if (pretty)
+        fprintf(out, "AIO completion wait pid=%u %s\n", r->c.pid, metrics);
+    else {
+        prefix(&r->c, r->generation, "aio_reap_metric");
+        fprintf(out, ",%s,\"window_incomplete\":%s}\n", metrics, incomplete ? "true" : "false");
+    }
+    if (!incomplete && r->samples >= 20 && r->above > r->samples / 100)
+        diagnosis(&r->c, r->generation, "AIO_COMPLETION_WAIT", metrics, "",
+                  "Linux AIO 完成后到进程取回结果的尾延迟升高",
+                  "同一 AIO 上下文和请求的完成与取回时间已配对",
+                  "检查应用取回完成的频率、批次设置和线程调度");
+}
+static int emit_rows(double seconds, bool incomplete, bool aio_incomplete)
 {
     for (unsigned int i = 0; i < P2_ROWS; i++) {
         struct row *r = &rows[i];
         if (!r->used) continue;
         unsigned long long p99 = monitor_p99(r->buckets, OSMEDIC_FINE_SLOTS, r->samples) * 1000;
+        if (io && r->op == OSMEDIC_IO_AIO_REAP) {
+            emit_aio(r, p99, incomplete || aio_incomplete);
+            continue;
+        }
         char metrics[1024], related[256];
         if (io) {
             bool service_slow = r->samples >= 20 && r->above > r->samples / 100;
@@ -361,7 +391,10 @@ static int emit_window(double seconds)
     unsigned long long dropped = io ? io->bss->ringbuf_dropped : mem ? mem->bss->ringbuf_dropped : lock->bss->ringbuf_dropped;
     /* 任何历史丢失都可能污染未完成配对，保守抑制本次运行余下的阈值告警。 */
     bool incomplete = tracking || dropped || aggregation_dropped;
-    if (mem ? emit_memory(seconds, incomplete) : emit_rows(seconds, incomplete)) return -1;
+    unsigned long long aio_bad = io ? io->bss->aio_unmatched + io->bss->aio_unreadable + io->bss->aio_oversize_batches : 0;
+    bool aio_incomplete = aio_bad != aio_bad_previous;
+    aio_bad_previous = aio_bad;
+    if (mem ? emit_memory(seconds, incomplete) : emit_rows(seconds, incomplete, aio_incomplete)) return -1;
     incomplete = incomplete || aggregation_dropped;
     if (pretty) fprintf(out, "HEALTH tracking_failures=%llu ringbuf_dropped=%llu aggregation_dropped=%llu incomplete=%u\n", tracking, dropped, aggregation_dropped, incomplete);
     else {
@@ -370,6 +403,9 @@ static int emit_window(double seconds)
         fprintf(out, ",\"tracking_failures\":%llu,\"ringbuf_dropped\":%llu,\"aggregation_dropped\":%llu,\"window_incomplete\":%s",
                 tracking, dropped, aggregation_dropped, incomplete ? "true" : "false");
         if (io) fprintf(out, ",\"partial_completions\":%llu,\"requeues\":%llu,\"active_requests\":%llu", io->bss->partial_completions, io->bss->requeues, io->bss->active_requests);
+        if (io) fprintf(out, ",\"aio_enabled\":%s,\"aio_window_incomplete\":%s,\"aio_unmatched\":%llu,\"aio_unreadable\":%llu,\"aio_oversize_batches\":%llu",
+                        aio_enabled ? "true" : "false", aio_incomplete ? "true" : "false",
+                        io->bss->aio_unmatched, io->bss->aio_unreadable, io->bss->aio_oversize_batches);
         if (lock) fprintf(out, ",\"active_waits\":%llu", lock->bss->active_waits);
         fputs("}\n", out);
     }
@@ -383,6 +419,7 @@ int main(int argc, char **argv)
         {"pretty", no_argument, NULL, 'P'}, {"histogram", no_argument, NULL, 'H'},
         {"baseline-p99-us", required_argument, NULL, 'b'}, {"baseline-faults", required_argument, NULL, 'f'},
         {"queue-baseline-p99-us", required_argument, NULL, 'q'}, {"sustain-windows", required_argument, NULL, 's'},
+        {"aio-reap-threshold-us", required_argument, NULL, 'a'},
         {"min-waiters", required_argument, NULL, 'n'}, {"wait-ms", required_argument, NULL, 'w'},
         {"help", no_argument, NULL, 'h'}, {0, 0, 0, 0}
     };
@@ -392,7 +429,7 @@ int main(int argc, char **argv)
     ring_buffer_sample_fn callback;
     out = stdout;
     scene = !strcmp(OSMEDIC_NAME, "io_latency") ? "io" : !strcmp(OSMEDIC_NAME, "mem_pressure") ? "mem" : "lock";
-    while ((opt = getopt_long(argc, argv, "d:i:o:p:PHb:f:q:s:n:w:h", opts, NULL)) != -1) {
+    while ((opt = getopt_long(argc, argv, "d:i:o:p:PHb:f:q:a:s:n:w:h", opts, NULL)) != -1) {
         switch (opt) {
         case 'd': if (monitor_parse_uint(optarg, &duration, 86400, true)) goto usage; break;
         case 'i': if (monitor_parse_uint(optarg, &interval, 86400, false)) goto usage; break;
@@ -403,6 +440,7 @@ int main(int argc, char **argv)
         case 'b': if (strcmp(scene, "io") || threshold(optarg, &baseline_io_us)) goto usage; break;
         case 'f': if (strcmp(scene, "mem") || threshold(optarg, &baseline_faults)) goto usage; break;
         case 'q': if (strcmp(scene, "io") || threshold(optarg, &queue_baseline_us)) goto usage; break;
+        case 'a': if (strcmp(scene, "io") || threshold(optarg, &aio_reap_threshold_us)) goto usage; break;
         case 's': if (strcmp(scene, "mem") || monitor_parse_uint(optarg, &sustain_windows, 86400, false)) goto usage; break;
         case 'n': if (strcmp(scene, "lock") || monitor_parse_uint(optarg, &min_waiters, 16384, false)) goto usage; break;
         case 'w': if (strcmp(scene, "lock") || threshold(optarg, &wait_ms)) goto usage; break;
@@ -429,6 +467,12 @@ int main(int argc, char **argv)
     if (!strcmp(scene, "io")) {
         io = io_latency_bpf__open(); if (!io) goto done;
         io->rodata->target_pid = pid_filter;
+        aio_enabled = libbpf_find_vmlinux_btf_id("aio_complete", BPF_TRACE_FENTRY) > 0 &&
+                      libbpf_find_vmlinux_btf_id("aio_read_events_ring", BPF_TRACE_FEXIT) > 0;
+        if (!aio_enabled) {
+            bpf_program__set_autoload(io->progs.record_aio_complete, false);
+            bpf_program__set_autoload(io->progs.record_aio_reap, false);
+        }
         if (io_latency_bpf__load(io) || io_latency_bpf__attach(io)) goto done;
         event_fd = bpf_map__fd(io->maps.events); callback = io_event;
     } else if (!strcmp(scene, "mem")) {
@@ -467,7 +511,7 @@ int main(int argc, char **argv)
     result = 0;
     goto done;
 usage:
-    fprintf(stderr, "%s [--duration SEC] [--interval SEC] [--pid PID] [--output FILE|-] [--pretty] [--histogram]\nIO: --baseline-p99-us US --queue-baseline-p99-us US; MEM: --baseline-faults RATE --sustain-windows N; LOCK: --min-waiters N --wait-ms MS\n", OSMEDIC_NAME);
+    fprintf(stderr, "%s [--duration SEC] [--interval SEC] [--pid PID] [--output FILE|-] [--pretty] [--histogram]\nIO: --baseline-p99-us US --queue-baseline-p99-us US --aio-reap-threshold-us US; MEM: --baseline-faults RATE --sustain-windows N; LOCK: --min-waiters N --wait-ms MS\n", OSMEDIC_NAME);
 done:
     ring_buffer__free(ring);
     io_latency_bpf__destroy(io); mem_pressure_bpf__destroy(mem); lock_contention_bpf__destroy(lock);
