@@ -1,0 +1,365 @@
+"use strict";
+
+const sceneInfo = {
+  syscall: { name: "系统调用", code: "SYS", caption: "高频调用与耗时异常", label: "调用频率", unit: "次/s", divisor: 1 },
+  cpu: { name: "CPU 与调度", code: "CPU", caption: "持续高占用与运行队列等待", label: "调度延迟 P99", unit: "µs", divisor: 1 },
+  io: { name: "I/O 延迟", code: "I/O", caption: "块层排队、服务与 AIO 取回等待", label: "延迟 P99", unit: "ms", divisor: 1000000 },
+  mem: { name: "内存与 OOM", code: "MEM", caption: "持续高缺页、工作集与 OOM 事件", label: "缺页频率", unit: "次/s", divisor: 1 },
+  lock: { name: "锁竞争", code: "LOCK", caption: "futex 并发等待、离栈时间与调用栈", label: "锁等待 P99", unit: "ms", divisor: 1000000 },
+};
+const types = {
+  SYSCALL_HOTSPOT: "系统调用热点",
+  SYSCALL_SLOW: "慢系统调用",
+  SYSCALL_ERROR_STORM: "系统调用错误风暴",
+  CPU_HOG: "CPU 持续高占用",
+  SCHED_DELAY: "调度延迟",
+  IO_JITTER: "块层 I/O 抖动",
+  AIO_COMPLETION_WAIT: "AIO 完成后取回等待",
+  MEM_PRESSURE: "持续高缺页",
+  OOM_KILL: "OOM 受害进程",
+  LOCK_CONTENTION: "锁竞争",
+};
+const statuses = { idle: "等待采集", running: "采集中", stopping: "正在结束采集", complete: "采集已结束", failed: "采集失败" };
+const findingStatus = { observed_scope: "已观测范围", candidate: "候选原因", insufficient_data: "证据不完整" };
+const fields = {
+  samples: "采样数", p99_ns: "P99", queue_p99_ns: "排队 P99", mean_ns: "平均时延",
+  over_threshold_samples: "超阈值样本", threshold_ns: "阈值", top_pid: "主要进程 PID",
+  rate_per_sec: "调用频率", faults_per_sec: "每秒缺页", fault_rate_per_sec: "每秒缺页",
+  device: "设备", cpu_percent: "单核占用", oom_scope: "OOM 范围", victim_pid: "受害 PID",
+  waiters: "等待者", uaddr: "锁地址",
+};
+const byId = (id) => document.getElementById(id);
+const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
+const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+let state = { status: "idle", scenes: {}, incidents: [], events: 0 };
+let scope = "all";
+let chartScene = "io";
+let selectedId;
+let incidentSignature;
+let detailSignature;
+let actionError = "";
+let submitting = false;
+let statusRequest = 0;
+let online = false;
+
+function el(tag, text, cssClass) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cssClass) node.className = cssClass;
+  return node;
+}
+
+function clock(value) {
+  const date = new Date(value);
+  return value && !isNaN(date) ? time.format(date) : "—";
+}
+
+function asText(value) {
+  return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "—");
+}
+
+function selectScope(key) {
+  scope = key;
+  if (key !== "all") {
+    chartScene = key;
+    byId("chart-scene").value = key;
+    if (!isActive()) byId("capture-scene").value = key;
+  } else if (!isActive()) {
+    byId("capture-scene").value = "all";
+  }
+  selectedId = undefined;
+  render();
+}
+
+function initControls() {
+  const makeOption = (key, text) => new Option(text, key);
+  const capture = byId("capture-scene");
+  capture.add(makeOption("all", "全部场景"));
+  const entries = Object.entries(sceneInfo);
+  for (const [key, { name }] of entries) {
+    capture.add(makeOption(key, name));
+    byId("chart-scene").add(makeOption(key, name));
+  }
+  byId("chart-scene").value = chartScene;
+
+  for (const [key, { name, code }] of [["all", { name: "诊断总览", code: "ALL" }], ...entries]) {
+    const item = el("button", undefined, "nav-item");
+    item.type = "button";
+    item.dataset.scene = key;
+    item.append(el("span", code, "nav-code"), el("span", name));
+    item.addEventListener("click", () => selectScope(key));
+    byId("scene-nav").append(item);
+  }
+  for (const [key, { name }] of entries) {
+    const card = el("button", undefined, "scene-card");
+    card.type = "button";
+    card.dataset.scene = key;
+    card.append(el("strong", name), el("span", "—", "card-value"), el("span", "等待记录", "card-label"));
+    card.addEventListener("click", () => selectScope(key));
+    byId("scene-cards").append(card);
+  }
+}
+
+function isActive() {
+  return ["running", "stopping"].includes(state.status);
+}
+
+function render() {
+  byId("page-title").textContent = scope === "all" ? "系统诊断总览" : sceneInfo[scope].name;
+  byId("page-caption").textContent = scope === "all" ? "查看五个核心场景的异常、指标与根因证据" : sceneInfo[scope].caption;
+  for (const button of byId("scene-nav").children) {
+    if (button.dataset.scene === scope) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  let totalAlerts = 0;
+  for (const card of byId("scene-cards").children) {
+    const key = card.dataset.scene;
+    const data = state.scenes[key];
+    card.setAttribute("aria-pressed", String(key === scope));
+    card.dataset.incomplete = String(Boolean(data?.incomplete));
+    card.querySelector(".card-value").textContent = data?.events ? number.format(data.events) : "—";
+    const label = card.querySelector(".card-label");
+    label.textContent = data?.events ? (data.incomplete ? "采集不完整" : number.format(data.alerts) + " 条告警") : "等待记录";
+    label.classList.toggle("has-alert", Boolean(data?.incomplete || data?.alerts));
+    totalAlerts += data?.alerts || 0;
+  }
+  byId("total").textContent = number.format(state.events) + " 条事件 · " + number.format(totalAlerts) + " 条告警";
+  byId("connection").dataset.error = String(!online);
+  byId("connection-text").textContent = online ? "虚拟机已连接" : "等待连接";
+  const captureStatus = state.mode === "replay" ? "历史回放已载入" : statuses[state.status];
+  const statusText = submitting ? "正在处理" : captureStatus;
+  if (byId("capture-status").textContent !== statusText) byId("capture-status").textContent = statusText;
+  const context = state.mode === "replay" ? "JSONL 回放" : "实机采集";
+  const scopeLabel = state.scene === "all" ? "全部场景" : sceneInfo[state.scene]?.name;
+  const baseline = state.mode === "live" && state.baseline_active ? " · 使用已保存基线" : "";
+  const issues = state.read_errors ? " · " + state.read_errors + " 行解析失败" : "";
+  byId("session-note").textContent = state.started_at ? context + " · " + scopeLabel + baseline + issues
+    : "选择场景与时长，或导入已有采集记录";
+  byId("start").disabled = !online || submitting || isActive();
+  byId("stop").disabled = !online || submitting || state.status !== "running";
+  byId("replay").disabled = !online || submitting || isActive();
+  byId("capture-scene").disabled = isActive();
+  byId("capture-duration").disabled = isActive();
+  byId("export").hidden = !state.download_ready;
+  const error = actionError || state.error;
+  byId("error").textContent = error || "";
+  byId("error").hidden = !error;
+  renderChart();
+  renderIncidents(scope === "all" ? totalAlerts : (state.scenes[scope]?.alerts || 0));
+}
+
+function renderChart() {
+  const data = state.scenes[chartScene]?.timeline || [];
+  const config = sceneInfo[chartScene];
+  const definitions = chartScene === "io" ? [
+    ["service", "下发到完成", "#287653"],
+    ["queue", "入队到下发", "#bd5e36"],
+    ["aio", "AIO 取回等待", "#435fb7"],
+  ] : [["primary", config.label, "#287653"]];
+  const series = definitions.filter(([key]) => data.some((item) => Number.isFinite(item[key])));
+  byId("chart-note").textContent = config.label + " · " + config.unit + " · 窗口内最大值";
+  byId("legend").replaceChildren(...series.map(([key, label]) => {
+    const item = el("span");
+    item.dataset.series = key;
+    item.append(el("i"), document.createTextNode(label));
+    return item;
+  }));
+  const canvas = byId("chart");
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  byId("chart-empty").hidden = Boolean(series.length);
+  if (!series.length) return;
+  const plot = { left: 52, top: 12, right: width - 15, bottom: height - 23 };
+  const max = Math.max(...data.flatMap((row) => series.map(([key]) => (row[key] || 0) / config.divisor)), 0.001);
+  const y = (value) => plot.bottom - (value / max) * (plot.bottom - plot.top);
+  const x = (i) => data.length === 1 ? (plot.left + plot.right) / 2
+    : plot.left + i * (plot.right - plot.left) / (data.length - 1);
+  ctx.font = "11px monospace";
+  ctx.textAlign = "right";
+  for (let n = 0; n <= 4; n += 1) {
+    const value = max * n / 4;
+    const py = y(value);
+    ctx.fillStyle = "#587166";
+    ctx.fillText(number.format(value), plot.left - 6, py + 4);
+    ctx.strokeStyle = "#dce7df";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(plot.left, py); ctx.lineTo(plot.right, py); ctx.stroke();
+  }
+  for (const [key, , color] of series) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let connected = false;
+    data.forEach((item, i) => {
+      if (!Number.isFinite(item[key])) { connected = false; return; }
+      const py = y(item[key] / config.divisor);
+      if (connected) ctx.lineTo(x(i), py);
+      else ctx.moveTo(x(i), py);
+      connected = true;
+    });
+    ctx.stroke();
+    ctx.fillStyle = color;
+    data.forEach((item, i) => {
+      if (!Number.isFinite(item[key])) return;
+      ctx.beginPath(); ctx.arc(x(i), y(item[key] / config.divisor), 2, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+  ctx.fillStyle = "#587166";
+  ctx.textAlign = "left";
+  ctx.fillText(clock(data[0].time), plot.left, height - 5);
+  if (data.length > 1) {
+    ctx.textAlign = "right";
+    ctx.fillText(clock(data[data.length - 1].time), plot.right, height - 5);
+  }
+  const description = series.map(([key, name]) => {
+    const last = data.filter((row) => Number.isFinite(row[key])).at(-1);
+    return name + " " + number.format(last[key] / config.divisor) + " " + config.unit;
+  }).join("，");
+  canvas.setAttribute("aria-label", config.name + "最近窗口。" + description);
+}
+
+function renderIncidents(totalAlerts) {
+  const entries = state.incidents.filter(({ row }) => scope === "all" || row.scene === scope);
+  const list = byId("event-list");
+  byId("event-count").textContent = entries.length < totalAlerts ? "显示最近 " + entries.length + " 条" : entries.length + " 条";
+  const selected = entries.find(({ id }) => id === selectedId) || entries[0];
+  selectedId = selected?.id;
+  const signature = JSON.stringify([state.session, scope, selectedId, state.status, entries.map(({ id }) => id)]);
+  if (signature !== incidentSignature) {
+    const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    const scroll = list.scrollTop;
+    list.replaceChildren(...entries.map(({ id, row }) => {
+      const item = el("button", undefined, "incident");
+      item.type = "button";
+      item.dataset.id = id;
+      item.setAttribute("aria-pressed", String(id === selectedId));
+      item.append(el("strong", types[row.type] || row.type), el("small", sceneInfo[row.scene].name + " · " + (row.comm || "—") + " / PID " + (row.pid ?? "—")),
+        el("time", clock(row.window?.end)));
+      item.addEventListener("click", () => { selectedId = id; renderIncidents(totalAlerts); });
+      return item;
+    }));
+    if (!entries.length) {
+      const hint = isActive() ? "采集中，当前未触发告警。" : "当前范围内没有告警。";
+      list.append(el("p", hint, "event-empty"));
+    }
+    list.scrollTop = scroll;
+    if (focusedId) Array.from(list.children).find((item) => item.dataset.id === focusedId)?.focus({ preventScroll: true });
+    incidentSignature = signature;
+  }
+  const signature2 = JSON.stringify([state.session, selected]);
+  if (signature2 !== detailSignature) {
+    renderDetail(selected);
+    detailSignature = signature2;
+  }
+}
+
+function appendList(container, heading, items) {
+  if (!Array.isArray(items) || !items.length) return;
+  const list = el("ul");
+  for (const item of items) list.append(el("li", asText(item)));
+  container.append(el("h4", heading), list);
+}
+
+function renderDetail(incident) {
+  const target = byId("event-detail");
+  target.replaceChildren();
+  if (!incident) {
+    target.append(el("p", "选中告警后查看诊断理由、关联对象和原始证据。", "event-empty"));
+    return;
+  }
+  const { row, finding } = incident;
+  const status = finding ? findingStatus[finding.status] : "规则诊断";
+  const label = el("p", (finding?.root_cause_code || row.type) + " · " + status, "tag");
+  label.dataset.warning = String(finding?.status === "insufficient_data");
+  target.append(el("h3", types[row.type] || row.type), label);
+  target.append(el("p", asText(finding?.explanation || row.suspected_root_cause), "detail-reason"));
+  appendList(target, "诊断证据", row.evidence_chain);
+  const measurements = Object.entries(row.key_metrics).filter(([, value]) => value === null || typeof value !== "object");
+  if (measurements.length) {
+    const list = el("dl", undefined, "metric-list");
+    for (const [key, value] of measurements) {
+      const duration = typeof value === "number" && key.endsWith("_ns");
+      list.append(el("dt", fields[key] || key), el("dd", duration ? number.format(value / 1e6) + " ms" : asText(value)));
+    }
+    target.append(el("h4", "关键指标"), list);
+  }
+  appendList(target, "排查建议", row.recommendation);
+  appendList(target, "还需核实", finding?.missing_evidence);
+  const raw = el("details");
+  raw.append(el("summary", "查看关联对象和结构化证据"),
+    el("pre", JSON.stringify({ 关联对象: row.related_objects, 告警: row, 配对证据: finding?.evidence }, null, 2)));
+  target.append(raw);
+}
+
+async function refresh() {
+  const request = ++statusRequest;
+  try {
+    const response = await fetch("/api/state");
+    if (!response.ok) throw new Error("无法连接虚拟机诊断服务");
+    const next = await response.json();
+    if (request !== statusRequest) return;
+    if (state.session !== next.session) selectedId = undefined;
+    state = next;
+    online = true;
+  } catch {
+    if (request !== statusRequest) return;
+    online = false;
+  }
+  render();
+}
+
+async function act(path, payload, contentType = "application/json") {
+  if (submitting) return;
+  submitting = true;
+  actionError = "";
+  render();
+  try {
+    const response = await fetch("/api/" + path, {
+      method: "POST", headers: { "Content-Type": contentType },
+      body: contentType === "application/json" ? JSON.stringify(payload) : payload,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+  } catch (error) {
+    actionError = error.message || "请求失败";
+  } finally {
+    submitting = false;
+    await refresh();
+  }
+}
+
+initControls();
+byId("chart-scene").addEventListener("change", (event) => { chartScene = event.target.value; renderChart(); });
+byId("start").addEventListener("click", () => {
+  const scene = byId("capture-scene").value;
+  const duration = Number(byId("capture-duration").value);
+  selectScope(scene);
+  act("start", { scene, duration });
+});
+byId("stop").addEventListener("click", () => act("stop", {}));
+byId("replay").addEventListener("click", () => byId("replay-file").click());
+byId("replay-file").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  if (file) {
+    if (file.size > 8 * 1024 * 1024) {
+      actionError = "记录超过 8 MiB，请按采集范围拆分后导入。";
+      render();
+    } else {
+      selectScope("all");
+      act("replay", file, "application/octet-stream");
+    }
+  }
+  event.target.value = "";
+});
+window.addEventListener("resize", renderChart);
+render();
+async function poll() {
+  await refresh();
+  setTimeout(poll, 1300);
+}
+poll();

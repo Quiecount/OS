@@ -73,6 +73,26 @@ bash faults/03_io.sh 5
 JSONL 中 `io_metric` 是测量值，`diagnosis` 是规则命中的诊断，`telemetry` 是采集健康状态。
 需要终端表格时使用 `--pretty`。各场景命令、输出字段和告警条件见下方链接。
 
+## 网页诊断面板
+
+在 openEuler 的仓库根目录构建采集器并启动面板。实机采集需要 eBPF 权限。
+
+~~~bash
+make
+sudo python3 -m dashboard --port 8765
+~~~
+
+在 Windows 的 VS Code Remote-SSH 窗口中打开「端口」→「转发端口」，输入 `8765`，
+再用浏览器打开转发后的本机地址。也可以从 Windows 终端建立 SSH 转发。
+
+~~~powershell
+ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 openEuler
+~~~
+
+打开 `http://127.0.0.1:8765` 后，可以选择单场景或五场景采集、查看趋势和告警证据、导入已有 JSONL 或下载采集记录。
+服务监听虚拟机回环地址。指定 `--baseline baseline.json` 可复用已有正常负载基线。
+记录保存在 `output/dashboard/` 下，每次采集或回放有独立目录。
+
 ## 从哪里读代码
 
 | 路径 | 要解决的问题 |

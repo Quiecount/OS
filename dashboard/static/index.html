@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>太卡了先生 · 系统诊断</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div><strong>太卡了先生</strong><small>OSMEDIC</small></div>
+      </div>
+      <nav id="scene-nav" aria-label="核心场景"></nav>
+      <div class="sidebar-bottom"><span class="small-dot"></span> openEuler · eBPF</div>
+    </aside>
+    <main>
+      <header class="page-header">
+        <div><h1 id="page-title">系统诊断总览</h1><p id="page-caption">查看五个核心场景的异常、指标与根因证据</p></div>
+        <div class="connection" id="connection"><span class="small-dot"></span><span id="connection-text">正在连接</span></div>
+      </header>
+      <section class="capture" aria-labelledby="capture-title">
+        <div class="capture-copy">
+          <h2 id="capture-title">实机采集</h2>
+          <p id="capture-status" role="status" aria-live="polite">等待连接</p>
+        </div>
+        <div class="capture-actions">
+          <label><span>场景</span><select id="capture-scene" aria-label="采集场景"></select></label>
+          <label><span>时长</span><select id="capture-duration" aria-label="采集时长">
+            <option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option>
+          </select></label>
+          <button type="button" class="primary" id="start">开始采集</button>
+          <button type="button" class="secondary" id="stop" disabled>停止采集</button>
+        </div>
+      </section>
+      <div class="session-line">
+        <span id="session-note">采集和回放记录会显示在此处</span>
+        <div class="session-actions">
+          <button class="text-action" id="replay" type="button">导入 JSONL</button>
+          <input type="file" id="replay-file" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
+          <a class="text-action" id="export" href="/api/export" download hidden>下载记录</a>
+        </div>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+      <section class="overview" aria-labelledby="overview-title">
+        <div class="section-heading"><h2 id="overview-title">场景状态</h2><span id="total">0 条事件 · 0 条告警</span></div>
+        <div class="scene-grid" id="scene-cards"></div>
+      </section>
+      <section class="chart-panel panel" aria-labelledby="chart-title">
+        <div class="section-heading panel-inset">
+          <div><h2 id="chart-title">指标趋势</h2><p id="chart-note"></p></div>
+          <select id="chart-scene" aria-label="趋势场景"></select>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chart" role="img" aria-label="采集窗口的指标趋势"></canvas>
+          <p id="chart-empty">等待采集记录。</p>
+        </div>
+        <div class="legend panel-inset" id="legend"></div>
+      </section>
+      <div class="inspection">
+        <section class="panel events" aria-labelledby="event-title">
+          <div class="section-heading panel-inset"><h2 id="event-title">异常记录</h2><span id="event-count"></span></div>
+          <div id="event-list"></div>
+        </section>
+        <section class="panel detail" aria-labelledby="detail-title">
+          <div class="section-heading panel-inset"><h2 id="detail-title">根因与证据</h2></div>
+          <div id="event-detail" class="panel-inset"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
