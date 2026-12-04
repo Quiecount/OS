@@ -161,3 +161,11 @@ git push origin main         # 尽力推：GitHub 镜像；网络不通就跳过
 - 2026-11-18：五场景总体框架落地——src/events.h 统一事件契约（execsnoop 已重构接入，旧 event.h 删除）；5 个场景探针骨架（syscall/cpu/io/mem/lock，可编译、指标 TODO 见各文件与系统设计文档 §四）；faults 注入全套（01-05 脚本 + syscall_bomb + lock_contention）；analysis/collector.py、deploy.sh、test.sh 骨架；总体设计见 docs/系统设计_五场景总体框架.md。**GitLab 推送暂停中（用户要求本地攒批，等指令恢复）**
 - 2026-11-18：接口契约 v1.0 定稿（docs/接口契约.md）——六条接缝的输入/输出成文：JSONL 格式（stdout 纯 JSONL/提示走 stderr）、地址字段 hex 字符串防精度丢失、七字段报告 schema、异常类型枚举与 key_metrics 键名表；execsnoop 加载器 JSONL 迁移列为阶段 2 技术债。推送已恢复，攒批提交已全部推上 GitLab
 - 2026-11-18：**开发计划压缩改版——冲刺终线改为 12/15**（原 1/4），27 天 4 周冲刺：验证收口 3 天→场景 1-3 十一天→场景 4-5 五天→诊断引擎 3 天→LLM 2 天→收尾 2 天→缓冲 2 天；12/16-01/04 变打磨期（多平台等增量）；砍单顺序改为：LLM→场景5进阶指标→场景5。详见开发计划 §二/§五
+- 2026-11-25：六探针改标准 ringbuf reserve/submit 模式，修复栈指针误提交（ce7c059，VM 实测编译+Verifier+execsnoop 端到端全通过）
+- 2026-11-26：场景5 锁竞争首轮完成（3bc95de/f690721/6510278）——探针+加载器+契约 v1.1/v1.2；量化测试资产（futex_calib/futex_bomb）+ 现实负载三方法；测试报告：计数误差 0%、检出 10/10、误报 0/10
+- 2026-11-30：发现 gitlab 个人分支有大量未合并实现——dev/mao 场景1-2（40+ 提交）、dev/yu 场景3-5（60+ 提交）均未合入 main；yu 已详评（场景3 ~70% 缺热点文件定位、场景4 ~80% 缺回收压力），mao 待详评；开工前 fetch gitlab dev/* 查重成为固定流程
+- 2026-12-02：场景5 增强轮（cba103a）——吸收 dev/yu 平行实现可取点：并发计数/睡眠点栈/offCPU/health 附属行（契约 v1.2）；WAKE 洪泛极限损失 34.4%
+- 2026-12-02：对标交叉验证定稿（4437491，测试报告 §九/§十）——判定 4/4 一致、锁地址 100% 命中、waiter_count 8/8/96 精确、累计等待达 truth 90.5%~93.1%、负例零误报；开销复测我方 -0.25% vs 对方 +7.62%（噪声级）
+- 2026-12-02：阶段3 规划定稿（c08bfe1，docs/开发指南_阶段3_规则诊断引擎.md）——10s 窗口化/conf 外置/合取触发+排除器/加分制置信度/severity 与 confidence 分离/症状≠因果验收
+- 2026-12-04：阶段3 规则引擎实现（a6b0212）——windowing/engine/report/review/rules/lock.conf + test.sh 六场景自动判定接入（05_lock 全链路 PASS）；架构 = 一个引擎 + 每场景一个 conf + 每场景一个 evaluate 入口
+- 2026-12-04：场景6 网络服务延迟完成（c145405，契约 v1.4）——网络应用赛题降维（只监控不加速）；UDP 请求-响应 + TCP 建连双模式探针；VM 实测 UDP/TCP 误差均 0.03%，test.sh [05_lock]+[06_net] PASS；**GitHub origin 推送暂缓（DNS 不通，恢复后补推），main 已推 gitlab**
