@@ -67,4 +67,16 @@ struct ev_lock {
     int ret;                             // futex 返回值（0 / -ETIMEDOUT / -EINTR …分类用）
 };
 
+// 场景 6：网络服务延迟（2026-12-02 追加，契约 v1.4；降维自网络应用赛题，只做监控不做加速）
+struct ev_net {
+    struct ev_common c;
+    unsigned long long duration_ns;     // 配对耗时：op=0 建连耗时；op=1 请求→响应往返
+    unsigned long long process_start_ns; // 进程 leader start_boottime（防 pid 复用混淆聚合）
+    unsigned int tid;                  // 配对按线程（一个线程同一时刻只有一个在途请求）
+    unsigned int op;                    // 0=connect（TCP 建连，gRPC/LDAP 等长连接服务） 1=query（UDP 请求-响应，DNS）
+    unsigned int dport;                // 目的端口（主机序）
+    unsigned int addr_be;              // IPv4 原始网络序（加载器转点分十进制字符串）
+    int ret;                           // syscall 返回值（0 / -EINPROGRESS / -ETIMEDOUT …分类用）
+};
+
 #endif /* EVENTS_H */

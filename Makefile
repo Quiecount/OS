@@ -19,11 +19,11 @@ FAULT_BINS := $(BUILD)/syscall_bomb $(BUILD)/lock_bomb
 # 量化测试用 C 程序（tests/run_quant.sh 一键序列的组成部分）
 # futex_calib：确定性 timeout-futex 校准源（计数/延迟/P99 真值）
 # futex_bomb：FUTEX_WAKE 洪泛微基准（极限吞吐损失）
-TEST_BINS := $(BUILD)/futex_calib $(BUILD)/futex_bomb
+TEST_BINS := $(BUILD)/futex_calib $(BUILD)/futex_bomb $(BUILD)/net_connect
 
 .PHONY: all clean
 
-all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/lock_contention $(FAULT_BINS) $(TEST_BINS)
+all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/lock_contention $(BUILD)/net_latency $(FAULT_BINS) $(TEST_BINS)
 
 # 从当前内核 BTF 自动生成内核类型头（只在缺失时执行；git 不跟踪）
 src/vmlinux.h:
@@ -50,6 +50,14 @@ $(BUILD)/lock_contention.o: src/loader/lock_contention.c src/events.h
 $(BUILD)/lock_contention: $(BUILD)/lock_contention.o $(BUILD)/lock_contention.bpf.o
 	$(CC) $< -o $@ -lbpf -lelf -lz
 
+# 场景6 的用户态加载器（网络服务延迟，见 docs/开发指南_场景6_网络服务延迟.md）
+$(BUILD)/net_latency.o: src/loader/net_latency.c src/events.h
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -Isrc -c $< -o $@
+
+$(BUILD)/net_latency: $(BUILD)/net_latency.o $(BUILD)/net_latency.bpf.o
+	$(CC) $< -o $@ -lbpf -lelf -lz
+
 # 故障注入工具
 $(BUILD)/syscall_bomb: faults/syscall_bomb.c
 	@mkdir -p $(BUILD)
@@ -65,6 +73,11 @@ $(BUILD)/futex_calib: tests/futex_calib.c
 	$(CC) -O2 -Wall -pthread $< -o $@
 
 $(BUILD)/futex_bomb: tests/futex_bomb.c
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall $< -o $@
+
+# 场景6 测试客户端（阻塞 connect 循环；Python 非阻塞 connect 测不到建连延迟，见文件头注释）
+$(BUILD)/net_connect: tests/net_connect.c
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall $< -o $@
 
