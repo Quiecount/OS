@@ -35,12 +35,19 @@ struct ev_cpu {
     //              off-cpu 等待时长统计、每进程 CPU 占比
 };
 
-// 场景 3：I/O 延迟抖动 / 阻塞等待
+// 场景 3：I/O 延迟抖动 / 阻塞等待（2026-12-04 完整实现，契约 v1.5；探针移植自 dev/yu 1648542）
+#define OSMEDIC_IO_AIO_REAP 2   // operation 特殊值：native AIO 完成后到应用取回的等待事件（无设备维度）
 struct ev_io {
     struct ev_common c;
-    unsigned long long delta_ns;    // issue→complete 延迟（骨架恒为 0）
-    // TODO(阶段2)：block_rq_issue 在 hash map 记起始时间（key=请求标识），
-    //              block_rq_complete 里取差值；按进程/设备聚合直方图与分位数
+    unsigned long long delta_ns;    // 下发(issue)→最终 complete 延迟；AIO_REAP 事件 = 内核完成→应用取回的等待
+    unsigned long long process_start_ns; // 进程 leader start_boottime（防 pid 复用混淆聚合）
+    unsigned long long bytes;       // 请求字节数
+    unsigned int major, minor;      // 设备号（聚合键；AIO_REAP 事件为 0）
+    unsigned int operation;         // 块层 cmd_flags 低 8 位：0=read 1=write；2=AIO_REAP
+    unsigned int queue_depth;      // 下发时刻该设备在途请求深度（排队压力证据）
+    unsigned int error;            // blk_status_t 非零 = 完成错误
+    char disk[32];                 // 设备名（如 "sda"；AIO_REAP 事件为空）
+    unsigned long long queue_ns;   // 最后一次入队(insert)→下发(issue)；0 = 未配对（合并请求等边界）
 };
 
 // 场景 4：内存抖动 / OOM 风险

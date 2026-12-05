@@ -23,7 +23,7 @@ TEST_BINS := $(BUILD)/futex_calib $(BUILD)/futex_bomb $(BUILD)/net_connect
 
 .PHONY: all clean
 
-all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/lock_contention $(BUILD)/net_latency $(FAULT_BINS) $(TEST_BINS)
+all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/lock_contention $(BUILD)/net_latency $(BUILD)/io_latency $(FAULT_BINS) $(TEST_BINS)
 
 # 从当前内核 BTF 自动生成内核类型头（只在缺失时执行；git 不跟踪）
 src/vmlinux.h:
@@ -56,6 +56,14 @@ $(BUILD)/net_latency.o: src/loader/net_latency.c src/events.h
 	$(CC) -O2 -Wall -Isrc -c $< -o $@
 
 $(BUILD)/net_latency: $(BUILD)/net_latency.o $(BUILD)/net_latency.bpf.o
+	$(CC) $< -o $@ -lbpf -lelf -lz
+
+# 场景3 的用户态加载器（块层配对 + AIO 取回等待，见 docs/开发指南_场景3_IO延迟.md）
+$(BUILD)/io_latency.o: src/loader/io_latency.c src/events.h
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -Isrc -c $< -o $@
+
+$(BUILD)/io_latency: $(BUILD)/io_latency.o $(BUILD)/io_latency.bpf.o
 	$(CC) $< -o $@ -lbpf -lelf -lz
 
 # 故障注入工具
