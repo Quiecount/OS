@@ -12,7 +12,28 @@ from collections import defaultdict
 
 
 def _new_window(index):
-    return {"index": index, "counts": defaultdict(int), "lock": {}, "net": {}}
+    return {"index": index, "counts": defaultdict(int), "lock": {}, "net": {}, "io": {}}
+
+
+def _new_io_agg():
+    # 键 = (pid, major, minor, operation)：按"进程 × 设备 × 操作"聚合；
+    # AIO_REAP 事件（operation=2）无设备维度，major/minor 恒为 0，天然独立聚合
+    return {
+        "count": 0,
+        "latency_ns_total": 0,
+        "latency_ns_max": 0,
+        "bytes_total": 0,
+        "error_count": 0,
+        "queue_count": 0,          # queue_ns > 0 的样本数（入队配对成功；合并请求等边界为 0）
+        "queue_ns_total": 0,
+        "queue_ns_max": 0,
+        "queue_depth_max": 0,
+        "over_service": 0,         # delta_ns > 服务阈值的样本数（超阈占比 = 尾延迟口径）
+        "over_queue": 0,           # queue_ns > 排队阈值的样本数
+        "over_aio": 0,             # AIO_REAP 事件 delta_ns > 取回阈值的样本数
+        "comm": "",
+        "process_start_ns": 0,
+    }
 
 
 def _new_net_agg():
@@ -44,14 +65,21 @@ def _new_lock_agg():
     }
 
 
-def aggregate(lines, window_seconds):
+def aggregate(lines, window_seconds, thresholds=None):
     """单遍读取 JSONL，返回 (windows, health, ts_min, ts_max)。
 
     windows：按窗口 index 升序的列表，每项含 counts（场景→事件数）与
-             lock（(pid, uaddr) → 窗口内聚合指标）。
+              lock（(pid, uaddr) → 窗口内聚合指标）。
     health：契约 v1.2 的 health 附属行（ringbuf_dropped），无则 None。
     ts_min / ts_max：全部事件 ts_ns 的最小/最大值（报告时间窗用）。
+    thresholds：io 场景的超阈计数阈值 {"service_ns", "queue_ns", "aio_ns"}，
+    由 report.py 从 rules/io.conf 读出传入——I/O 延迟是重尾分布，平均值抓不住
+    尾延迟异常，超阈样本占比（P99 语义，吸收 dev/yu 实测口径）是第二判定维度。
     """
+    width_ns = int(window_seconds) * 1_000_000_000
+    svc_ns = (thresholds or {}).get("service_ns", 0)
+    queue_th_ns = (thresholds or {}).get("queue_ns", 0)
+    aio_th_ns = (thresholds or {}).get("aio_ns", 0)
     width_ns = int(window_seconds) * 1_000_000_000
     wins = {}
     health = None
@@ -120,6 +148,37 @@ def aggregate(lines, window_seconds):
             agg["latency_ns_total"] += duration
             agg["latency_ns_max"] = max(agg["latency_ns_max"], duration)
             agg["tids"].add(evt.get("tid", evt.get("pid")))
+            if not agg["comm"]:
+                agg["comm"] = evt.get("comm", "")
+                agg["process_start_ns"] = evt.get("process_start_ns") or 0
+
+        if scene == "io":
+            key = (evt.get("pid"), evt.get("major"), evt.get("minor"),
+                   evt.get("operation"))
+            agg = win["io"].get(key)
+            if agg is None:
+                agg = win["io"][key] = _new_io_agg()
+            delta = evt.get("delta_ns") or 0
+            agg["count"] += 1
+            agg["latency_ns_total"] += delta
+            agg["latency_ns_max"] = max(agg["latency_ns_max"], delta)
+            agg["bytes_total"] += evt.get("bytes") or 0
+            if evt.get("error"):
+                agg["error_count"] += 1
+            queue = evt.get("queue_ns") or 0
+            if queue:
+                agg["queue_count"] += 1
+                agg["queue_ns_total"] += queue
+                agg["queue_ns_max"] = max(agg["queue_ns_max"], queue)
+                if queue_th_ns and queue > queue_th_ns:
+                    agg["over_queue"] += 1
+            agg["queue_depth_max"] = max(agg["queue_depth_max"],
+                                          evt.get("queue_depth") or 0)
+            if evt.get("operation") == 2:
+                if aio_th_ns and delta > aio_th_ns:
+                    agg["over_aio"] += 1
+            elif svc_ns and delta > svc_ns:
+                agg["over_service"] += 1
             if not agg["comm"]:
                 agg["comm"] = evt.get("comm", "")
                 agg["process_start_ns"] = evt.get("process_start_ns") or 0

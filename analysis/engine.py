@@ -30,9 +30,30 @@ DEFAULTS = {
         "request_count": 20,
         "latency_avg_ms": 20.0,
     },
+    "io": {
+        "window_seconds": 10,
+        "consecutive_windows": 2,
+        "io_min_samples": 20,
+        "service_avg_ms": 5.0,
+        "queue_avg_ms": 5.0,
+        "queue_min_samples": 10,
+        "aio_min_samples": 20,
+        "aio_reap_avg_ms": 3.0,
+        "over_ratio": 0.01,
+    },
 }
 
-_INT_KEYS = ("window_seconds", "consecutive_windows", "waiter_count", "request_count")
+_INT_KEYS = ("window_seconds", "consecutive_windows", "waiter_count", "request_count",
+             "io_min_samples", "queue_min_samples", "aio_min_samples")
+
+# 基线校准映射（吸收 dev/yu make_baseline 设计）：baseline.py 产出的 P95 指标键 → conf 阈值键。
+# 校准阈值 = P95 × multiplier，且不低于 conf 值（防基线过低时阈值劣于手工标定）。
+BASELINE_KEYS = {
+    "lock": {"wait_total_ms": "wait_total_ms"},
+    "net": {"latency_avg_ms": "latency_avg_ms"},
+    "io": {"service_avg_ms": "service_avg_ms", "queue_avg_ms": "queue_avg_ms",
+           "aio_reap_avg_ms": "aio_reap_avg_ms"},
+}
 
 # 加分制置信度（开发指南 §六）：base + 各证据维度加分，封顶 0.98
 CONF_BASE = 0.60
@@ -46,8 +67,33 @@ CONF_GAP_PENALTY = 0.02  # 数据缺口每项扣分
 CONF_GAP_MAX = 0.12
 
 
-def load_rules(scene):
-    """读 rules/<scene>.conf；文件不存在返回 None（该场景只计数不判定）。"""
+def _validate_rules(scene, rules, path):
+    """按场景校验规则值域（未知键在读取时已拦截）。"""
+    if rules["window_seconds"] < 1 or rules["consecutive_windows"] < 1:
+        raise ValueError("规则配置超出合法范围：%s" % path)
+    if scene == "lock":
+        if (rules["waiter_count"] < 2 or rules["wait_total_ms"] <= 0
+                or not 0 <= rules["timeout_ratio_max"] <= 1
+                or not 0 <= rules["offcpu_wait_ratio_min"] <= 1
+                or not 0 <= rules["stack_valid_ratio_min"] <= 1):
+            raise ValueError("规则配置超出合法范围：%s" % path)
+    elif scene == "net":
+        if rules["request_count"] < 1 or rules["latency_avg_ms"] <= 0:
+            raise ValueError("规则配置超出合法范围：%s" % path)
+    elif scene == "io":
+        if (rules["io_min_samples"] < 1 or rules["service_avg_ms"] <= 0
+                or rules["queue_avg_ms"] <= 0 or rules["queue_min_samples"] < 1
+                or rules["aio_min_samples"] < 1 or rules["aio_reap_avg_ms"] <= 0
+                or not 0 < rules["over_ratio"] <= 1):
+            raise ValueError("规则配置超出合法范围：%s" % path)
+
+
+def load_rules(scene, baseline=None):
+    """读 rules/<scene>.conf；文件不存在返回 None（该场景只计数不判定）。
+
+    baseline：baseline.py 产出的校准文件（dict）。命中 BASELINE_KEYS 的阈值
+    用"P95 × multiplier"覆盖，且不低于 conf 值——换机重标定不改码不改 conf。
+    """
     path = RULES_DIR / ("%s.conf" % scene)
     if not path.exists():
         return None
@@ -67,15 +113,14 @@ def load_rules(scene):
         if key not in defaults:
             raise ValueError("未知规则键：%s" % key)
         rules[key] = int(value) if key in _INT_KEYS else float(value)
-    if (rules["window_seconds"] < 1 or rules["consecutive_windows"] < 1
-            or rules.get("waiter_count", 2) < 2
-            or rules.get("wait_total_ms", 1.0) <= 0
-            or rules.get("request_count", 2) < 1
-            or rules.get("latency_avg_ms", 1.0) <= 0
-            or not 0 <= rules.get("timeout_ratio_max", 0.5) <= 1
-            or not 0 <= rules.get("offcpu_wait_ratio_min", 0.9) <= 1
-            or not 0 <= rules.get("stack_valid_ratio_min", 0.9) <= 1):
-        raise ValueError("规则配置超出合法范围：%s" % path)
+    _validate_rules(scene, rules, path)
+    if baseline:
+        scene_base = (baseline.get("scenes") or {}).get(scene) or {}
+        multiplier = baseline.get("multiplier", 5)
+        for base_key, conf_key in BASELINE_KEYS.get(scene, {}).items():
+            if base_key in scene_base:
+                calibrated = float(scene_base[base_key]) * multiplier
+                rules[conf_key] = max(rules[conf_key], calibrated)
     return rules
 
 
@@ -357,14 +402,316 @@ def evaluate_net(windows, rules, health):
     return anomalies
 
 
-def evaluate(windows, health):
+def evaluate_io(windows, rules, health):
+    """场景3：IO_JITTER（块层延迟，含分段归因）+ AIO_COMPLETION_WAIT（取回等待）。
+
+    触发（合取，连续 N 窗）：样本数 ≥ 下限 且 平均量 ≥ 阈值（平均量规模无关）。
+    分段归因（吸收 dev/yu io_candidate 设计）：按 queue_ns（入队→下发）与
+    delta_ns（下发→完成）的相对表现输出 latency_component——症状之下直接
+    回答"慢在哪一段"。
+    """
+    svc_threshold = rules["service_avg_ms"] * 1e6
+    queue_threshold = rules["queue_avg_ms"] * 1e6
+    aio_threshold = rules["aio_reap_avg_ms"] * 1e6
+    over_ratio = rules["over_ratio"]
+    fired = defaultdict(list)   # (pid, major, minor, op) → 触发窗列表
+
+    for win in windows:
+        for key, agg in win["io"].items():
+            avg = agg["latency_ns_total"] / agg["count"] if agg["count"] else 0
+            op = key[3]
+            if op == 2:      # native AIO 取回等待（ev_io.operation = OSMEDIC_IO_AIO_REAP）
+                # 触发 = 平均量 或 超阈占比（重尾分布：99% 样本 µs 级、1% ms 级，
+                # 平均值抓不住尾延迟，占比是 P99 语义——吸收 dev/yu 实测口径）
+                aio_over = agg["over_aio"] / agg["count"] if agg["count"] else 0
+                if (agg["count"] >= rules["aio_min_samples"]
+                        and (avg >= aio_threshold or aio_over > over_ratio)):
+                    fired[key].append(win)
+            else:            # 块层 read/write：服务慢 或 排队慢 任一触发（双口径）
+                queue_avg = (agg["queue_ns_total"] / agg["queue_count"]
+                             if agg["queue_count"] else 0)
+                svc_over = agg["over_service"] / agg["count"] if agg["count"] else 0
+                queue_over = (agg["over_queue"] / agg["queue_count"]
+                             if agg["queue_count"] else 0)
+                service_slow = (agg["count"] >= rules["io_min_samples"]
+                                and (avg >= svc_threshold or svc_over > over_ratio))
+                queue_slow = (agg["queue_count"] >= rules["queue_min_samples"]
+                              and (queue_avg >= queue_threshold
+                                   or queue_over > over_ratio))
+                if service_slow or queue_slow:
+                    fired[key].append(win)
+
+    anomalies = []
+    for (pid, major, minor, op), fire_wins in fired.items():
+        streak = _longest_streak([w["index"] for w in fire_wins])
+        if streak < rules["consecutive_windows"]:
+            continue  # 持续性不足：瞬时抖动不上报
+
+        count = sum(w["io"][(pid, major, minor, op)]["count"] for w in fire_wins)
+        total = sum(w["io"][(pid, major, minor, op)]["latency_ns_total"] for w in fire_wins)
+        lat_max = max(w["io"][(pid, major, minor, op)]["latency_ns_max"] for w in fire_wins)
+        bytes_total = sum(w["io"][(pid, major, minor, op)]["bytes_total"] for w in fire_wins)
+        error_count = sum(w["io"][(pid, major, minor, op)]["error_count"] for w in fire_wins)
+        queue_count = sum(w["io"][(pid, major, minor, op)]["queue_count"] for w in fire_wins)
+        queue_total = sum(w["io"][(pid, major, minor, op)]["queue_ns_total"] for w in fire_wins)
+        queue_depth_max = max(w["io"][(pid, major, minor, op)]["queue_depth_max"] for w in fire_wins)
+        over_service = sum(w["io"][(pid, major, minor, op)]["over_service"] for w in fire_wins)
+        over_queue = sum(w["io"][(pid, major, minor, op)]["over_queue"] for w in fire_wins)
+        over_aio = sum(w["io"][(pid, major, minor, op)]["over_aio"] for w in fire_wins)
+        comm = ""
+        process_start_ns = 0
+        for w in fire_wins:
+            agg = w["io"][(pid, major, minor, op)]
+            if not comm:
+                comm = agg["comm"]
+                process_start_ns = agg["process_start_ns"]
+
+        avg = total / count if count else 0
+        queue_avg = queue_total / queue_count if queue_count else 0
+        dropped = health.get("ringbuf_dropped", 0) if health else None
+        device = "%u:%u" % (major, minor)
+
+        # ---- 数据缺口：health 缺失 / ringbuf 丢弃 ----
+        gaps = []
+        if health is None:
+            gaps.append("health 行缺失，采集完整性未自证")
+        elif dropped:
+            gaps.append("ringbuf 丢弃 %d 个事件" % dropped)
+
+        if op == 2:
+            # ================= AIO_COMPLETION_WAIT（native AIO 取回等待）=================
+            excluded = [
+                "排除小样本误判：触发窗内取回样本 %d 次 ≥ %d 下限"
+                % (count, rules["aio_min_samples"]),
+                "排除瞬时抖动：连续 %d 个窗口持续超阈值" % streak,
+            ]
+            confidence = CONF_BASE
+            confidence += CONF_WAITERS            # 触发已保证样本量 ≥ 下限
+            confidence += CONF_OFFCPU if streak >= rules["consecutive_windows"] else 0
+            confidence += CONF_STACK if avg >= 2 * aio_threshold else 0
+            confidence += CONF_HEALTH if (health is not None and not dropped) else 0
+            confidence += CONF_TIMEOUT            # 排除器全过（结构性保证）
+            confidence -= min(CONF_GAP_MAX, CONF_GAP_PENALTY * len(gaps))
+            confidence = max(0.0, min(CONF_CAP, confidence))
+
+            strong = avg >= 2 * aio_threshold
+            correlated = not gaps
+            if strong and streak >= rules["consecutive_windows"] and correlated:
+                severity = "high"
+            elif strong or (streak >= rules["consecutive_windows"] and correlated):
+                severity = "medium"
+            else:
+                severity = "warning"
+
+            evidence = [
+                "进程 %s(pid %s) 的 native AIO 请求完成到应用取回平均等待 %.1f ms，"
+                "触发 %d 个窗口（最长连续 %d 窗）"
+                % (comm, pid, avg / 1e6, len(fire_wins), streak),
+                "共 %d 次取回累计 %.1f 秒，单次最长 %.1f ms"
+                % (count, total / 1e9, lat_max / 1e6),
+            ]
+            aio_over_ratio = over_aio / count if count else 0
+            if aio_over_ratio > over_ratio:
+                evidence.append("超 %.1f ms 阈值的取回样本占 %.1f%%（尾延迟口径，"
+                                "最慢 %d 次显著超阈）"
+                                % (aio_threshold / 1e6, aio_over_ratio * 100,
+                                   over_aio))
+            if health is not None:
+                evidence.append("ringbuf 丢弃 %s（health 行自证）" % dropped)
+            evidence.extend(gaps)
+
+            anomalies.append({
+                "type": "AIO_COMPLETION_WAIT",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm,
+                     "process_start_ns": process_start_ns},
+                ],
+                "key_metrics": {
+                    "latency_ns_total": total,
+                    "request_count": count,
+                    "latency_avg_ns": round(avg),
+                    "latency_max_ns": lat_max,
+                    "over_threshold_ratio": round(over_aio / count, 4) if count else 0,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "已完成的 AIO 请求滞留内核完成队列排队等待应用取回"
+                    "（平均 %.1f ms × %d 次），应用取回频率或批次策略不足"
+                    % (avg / 1e6, count)),
+                "evidence_chain": evidence,
+                "recommendation": [
+                    "检查应用 io_getevents 取回频率与批次大小（增大取回批次/缩短取回间隔）",
+                    "核查应用取回线程是否被调度延迟或 CPU 饥饿",
+                    "对照块层 IO_JITTER 判定：若块层不慢而取回慢，问题在应用侧取回策略",
+                ],
+                "severity": severity,
+                "excluded_causes": excluded,
+                "data_quality": {
+                    "complete": health is not None and not dropped,
+                    "ringbuf_dropped": dropped,
+                    "stack_valid_ratio": None,
+                },
+                "missing_evidence": [
+                    "应用取回结果的频率、批次和线程调度（用户态侧数据）",
+                    "AIO 完成到取回之间的应用线程状态（off-CPU 归因）",
+                ],
+            })
+            continue
+
+        # ================= IO_JITTER（块层延迟 + 分段归因）=================
+        op_name = "写" if op == 1 else "读"
+        svc_over_ratio = over_service / count if count else 0
+        queue_over_ratio = over_queue / queue_count if queue_count else 0
+        service_slow = avg >= svc_threshold or svc_over_ratio > over_ratio
+        queue_slow = (queue_count >= rules["queue_min_samples"]
+                      and (queue_avg >= queue_threshold
+                           or queue_over_ratio > over_ratio))
+        # 分段归因（吸收 dev/yu io_candidate）：慢在哪一段
+        if service_slow and queue_slow:
+            component = "both"
+        elif queue_slow:
+            component = "queue"
+        else:
+            component = "service"
+        # 排队段配对样本不足时无法排除排队贡献（诚实边界，吸收 dev/yu missing_evidence）
+        queue_blind = queue_count < rules["queue_min_samples"]
+
+        excluded = [
+            "排除小样本误判：触发窗内完成样本 %d 次 ≥ %d 下限"
+            % (count, rules["io_min_samples"]),
+            "排除瞬时抖动：连续 %d 个窗口持续超阈值" % streak,
+        ]
+        if error_count:
+            excluded.append(
+                "排除错误风暴主导：%d 次完成错误仅占 %.1f%%（错误未主导延迟形态）"
+                % (error_count, error_count * 100.0 / count))
+
+        confidence = CONF_BASE
+        confidence += CONF_WAITERS            # 触发已保证样本量 ≥ 下限
+        confidence += CONF_OFFCPU if streak >= rules["consecutive_windows"] else 0
+        confidence += CONF_STACK if not queue_blind else 0   # 分段归因明确（排队段有配对数据）
+        confidence += CONF_HEALTH if (health is not None and not dropped) else 0
+        confidence += CONF_TIMEOUT if avg >= 2 * svc_threshold else 0  # 强信号
+        confidence -= min(CONF_GAP_MAX, CONF_GAP_PENALTY * len(gaps))
+        confidence = max(0.0, min(CONF_CAP, confidence))
+
+        strong = service_slow and avg >= 2 * svc_threshold
+        correlated = not gaps
+        if strong and streak >= rules["consecutive_windows"] and correlated:
+            severity = "high"
+        elif strong or (streak >= rules["consecutive_windows"] and correlated):
+            severity = "medium"
+        else:
+            severity = "warning"
+
+        evidence = [
+            "进程 %s(pid %s) 对设备 %s 的%s请求平均延迟 %.1f ms，触发 %d 个窗口"
+            "（最长连续 %d 窗）" % (comm, pid, device, op_name, avg / 1e6,
+                                    len(fire_wins), streak),
+            "共 %d 次完成累计 %.1f 秒 / %d MiB，单次最长 %.1f ms"
+            % (count, total / 1e9, bytes_total >> 20, lat_max / 1e6),
+        ]
+        if component == "queue":
+            evidence.append("入队→下发平均 %.1f ms（排队段主导），下发→完成平均 %.1f ms"
+                            % (queue_avg / 1e6, avg / 1e6))
+        elif component == "both":
+            evidence.append("入队→下发平均 %.1f ms 且下发→完成平均 %.1f ms（两段都慢）"
+                            % (queue_avg / 1e6, avg / 1e6))
+        else:
+            evidence.append("下发→完成平均 %.1f ms（服务段主导）" % (avg / 1e6))
+        if svc_over_ratio > over_ratio:
+            evidence.append("超 %.1f ms 阈值的样本占 %.1f%%（尾延迟口径：重尾分布，"
+                            "平均值正常但最慢 %d 次显著超阈）"
+                            % (svc_threshold / 1e6, svc_over_ratio * 100, over_service))
+        if queue_blind:
+            evidence.append("注意：入队→下发配对样本仅 %d 次，排队贡献无法完全排除"
+                            % queue_count)
+        evidence.append("下发时刻在途请求深度峰值 %d" % queue_depth_max)
+        if error_count:
+            evidence.append("完成错误 %d 次" % error_count)
+        if health is not None:
+            evidence.append("ringbuf 丢弃 %s（health 行自证）" % dropped)
+        evidence.extend(gaps)
+
+        cause_map = {
+            "queue": "设备 %s 的%s请求在块层队列排队等待下发（入队→下发平均 %.1f ms），"
+                     "排队压力主导" % (device, op_name, queue_avg / 1e6),
+            "both": "设备 %s 的%s请求排队与执行双慢（排队 %.1f ms + 服务 %.1f ms），"
+                    "设备过载" % (device, op_name, queue_avg / 1e6, avg / 1e6),
+            "service": "设备 %s 的%s请求下发后执行缓慢（下发→完成平均 %.1f ms），"
+                       "设备服务路径（介质/缓存）吞吐不足" % (device, op_name, avg / 1e6),
+        }
+        recommend_map = {
+            "queue": [
+                "检查设备是否被多进程共享饱和（iostat 利用率/队列深度）",
+                "核查设备限流（cgroup io.max / qdisc）与调度策略",
+                "降低写入并发或改用更小的队列深度观察排队是否缓解",
+            ],
+            "both": [
+                "设备已过载：核查利用率与队列深度（iostat -x）",
+                "错峰写入或降低负载强度，观察两段延迟是否同步回落",
+                "确认存储介质健康（慢设备/坏块会同时拉高排队与服务时间）",
+            ],
+            "service": [
+                "检查设备服务能力（缓存命中/介质健康/慢设备）",
+                "核查是否有大块请求混入（bytes_total 与次数之比）",
+                "对比其他进程同设备延迟，确认是否设备级而非进程级问题",
+            ],
+        }
+        missing = ["设备利用率和限流配置", "文件与业务写入者关联"]
+        if queue_blind:
+            missing.append("入队→下发段配对样本不足（%d 次），排队贡献无法定量排除"
+                           % queue_count)
+
+        anomalies.append({
+            "type": "IO_JITTER",
+            "confidence": round(confidence, 2),
+            "related_objects": [
+                {"kind": "device", "major": major, "minor": minor, "device": device},
+                {"kind": "process", "pid": pid, "comm": comm,
+                 "process_start_ns": process_start_ns},
+            ],
+            "key_metrics": {
+                "latency_ns_total": total,
+                "request_count": count,
+                "device": device,
+                "latency_avg_ns": round(avg),
+                "latency_max_ns": lat_max,
+                "over_threshold_ratio": round(svc_over_ratio, 4),
+                "queue_ns_avg": round(queue_avg),
+                "queue_depth_max": queue_depth_max,
+                "bytes_total": bytes_total,
+                "error_count": error_count,
+                "latency_component": component,
+                "sustained_windows": streak,
+            },
+            "suspected_root_cause": cause_map[component],
+            "evidence_chain": evidence,
+            "recommendation": recommend_map[component],
+            "severity": severity,
+            "excluded_causes": excluded,
+            "data_quality": {
+                "complete": health is not None and not dropped,
+                "ringbuf_dropped": dropped,
+                "stack_valid_ratio": None,
+            },
+            "missing_evidence": missing,
+        })
+    return anomalies
+
+
+def evaluate(windows, health, baseline=None):
     """按场景分发到规则包；无规则包的场景只计数不判定。返回异常列表。"""
     anomalies = []
-    lock_rules = load_rules("lock")
+    lock_rules = load_rules("lock", baseline)
     if lock_rules:
         anomalies.extend(evaluate_lock(windows, lock_rules, health))
-    net_rules = load_rules("net")
+    net_rules = load_rules("net", baseline)
     if net_rules:
         anomalies.extend(evaluate_net(windows, net_rules, health))
-    # 场景 1-4 规则包随分支合并接入（开发指南 §1.1）
+    io_rules = load_rules("io", baseline)
+    if io_rules:
+        anomalies.extend(evaluate_io(windows, io_rules, health))
+    # 场景 1/2/4 规则包随分支合并接入（开发指南 §1.1）
     return anomalies

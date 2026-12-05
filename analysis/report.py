@@ -31,18 +31,35 @@ def main():
     ap = argparse.ArgumentParser(description="osmedic 诊断报告（接口 D/C，契约 §四）")
     ap.add_argument("--input", default="-", help="JSON Lines 输入文件，默认 stdin")
     ap.add_argument("--window", type=int, default=0,
-                    help="覆盖规则包窗口秒数（默认用 rules/*.conf 的 window_seconds）")
+                    help="覆盖规则包的窗口秒数（默认用 rules/*.conf 的 window_seconds）")
+    ap.add_argument("--baseline", default=None,
+                    help="baseline.py 产出的校准文件（P95×multiplier 覆盖 conf 阈值）")
     args = ap.parse_args()
+
+    baseline = None
+    if args.baseline:
+        with open(args.baseline, encoding="utf-8") as stream:
+            baseline = json.load(stream)
 
     rules = load_rules("lock")
     window_seconds = args.window or (rules["window_seconds"] if rules else 10)
 
+    # io 场景的超阈计数阈值（重尾分布的第二判定维度，见 windowing.aggregate 文档）
+    io_rules = load_rules("io")
+    thresholds = None
+    if io_rules:
+        thresholds = {
+            "service_ns": io_rules["service_avg_ms"] * 1e6,
+            "queue_ns": io_rules["queue_avg_ms"] * 1e6,
+            "aio_ns": io_rules["aio_reap_avg_ms"] * 1e6,
+        }
+
     stream = sys.stdin if args.input == "-" else open(args.input, encoding="utf-8")
-    windows, health, ts_min, ts_max = aggregate(stream, window_seconds)
+    windows, health, ts_min, ts_max = aggregate(stream, window_seconds, thresholds)
     if stream is not sys.stdin:
         stream.close()
 
-    anomalies = evaluate(windows, health)
+    anomalies = evaluate(windows, health, baseline)
 
     # 时间窗：事件单调钟 + 开机内偏移换算墙钟；无事件时用生成时刻
     offset = time.time() - time.monotonic()
