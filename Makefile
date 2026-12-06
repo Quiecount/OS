@@ -1,6 +1,7 @@
 # 太卡了先生 · 构建脚本
 # 用法（在 openEuler 虚拟机、仓库根目录下）：
-#   make                     编译全部探针 + 加载器（execsnoop/lock_contention）+ 故障注入工具
+#   make                     编译全部探针 + 加载器（execsnoop/syscall_hotspot/cpu_hog/io_latency/
+#                            mem_pressure/lock_contention/net_latency）+ 故障注入工具
 #   sudo ./build/execsnoop        运行探针①（表格输出）
 #   sudo ./build/lock_contention  运行场景5 加载器（JSONL 输出，--help 见接口契约 §2.5）
 #   make clean               清理产物与自动生成的 vmlinux.h
@@ -8,6 +9,7 @@
 BUILD  := build
 CLANG  ?= clang
 CC     ?= gcc
+BPFTOOL ?= bpftool
 
 # 自动发现 src/probes/ 下全部探针源码，一一编译成 BPF 目标
 BPF_OBJS := $(patsubst src/probes/%.bpf.c,$(BUILD)/%.bpf.o,$(wildcard src/probes/*.bpf.c))
@@ -23,16 +25,17 @@ TEST_BINS := $(BUILD)/futex_calib $(BUILD)/futex_bomb $(BUILD)/net_connect
 
 .PHONY: all clean
 
-all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/lock_contention $(BUILD)/net_latency $(BUILD)/io_latency $(FAULT_BINS) $(TEST_BINS)
+all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/syscall_hotspot $(BUILD)/cpu_hog $(BUILD)/lock_contention $(BUILD)/net_latency $(BUILD)/io_latency $(FAULT_BINS) $(TEST_BINS)
 
 # 从当前内核 BTF 自动生成内核类型头（只在缺失时执行；git 不跟踪）
 src/vmlinux.h:
 	bpftool btf dump file /sys/kernel/btf/vmlinux format c > $@
 
 # eBPF 探针：clang 交叉编译到 BPF 目标（产物是字节码，不是本机机器码）
+# -Isrc/common：场景1/2 探针 include osmedic.h（map 布局头，见 src/common/）
 $(BUILD)/%.bpf.o: src/probes/%.bpf.c src/events.h src/vmlinux.h
 	@mkdir -p $(BUILD)
-	$(CLANG) -O2 -g -target bpf -Isrc -c $< -o $@
+	$(CLANG) -O2 -g -target bpf -Isrc -Isrc/common -c $< -o $@
 
 # 探针① 的用户态加载器（其余场景加载器按此模板在阶段 2 补齐）
 $(BUILD)/execsnoop.o: src/loader/execsnoop.c src/events.h
@@ -65,6 +68,17 @@ $(BUILD)/io_latency.o: src/loader/io_latency.c src/events.h
 
 $(BUILD)/io_latency: $(BUILD)/io_latency.o $(BUILD)/io_latency.bpf.o
 	$(CC) $< -o $@ -lbpf -lelf -lz
+
+# 场景1/2 的用户态加载器（移植自 dev/mao 82fee6d；骨架头由 bpftool 自动生成）
+$(BUILD)/%.skel.h: $(BUILD)/%.bpf.o
+	$(BPFTOOL) gen skeleton $< > $@
+
+$(BUILD)/syscall_hotspot $(BUILD)/cpu_hog: $(BUILD)/%: src/loader/%.c $(BUILD)/%.skel.h \
+	src/common/osmedic.h src/common/monitor_util.h src/common/proc_cpu.h \
+	src/common/latency_hist.h src/common/window_merge.h src/common/cpu_rules.h \
+	src/common/runq_sparse.h src/common/extended_rules.h
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -I$(BUILD) -Isrc -Isrc/common $< -o $@ -lbpf -lelf -lz -lm
 
 # 故障注入工具
 $(BUILD)/syscall_bomb: faults/syscall_bomb.c
