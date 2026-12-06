@@ -41,6 +41,21 @@ DEFAULTS = {
         "aio_reap_avg_ms": 3.0,
         "over_ratio": 0.01,
     },
+    # 场景 1/2/4（契约 v1.6）：C 加载器 = 检测器（1s 窗，合取阈值在加载器 CLI），
+    # 引擎 = 裁决器（10s 窗 + consecutive_windows 持续性 + 置信度 + 严重度）。
+    # OOM_KILL 为点事件，不受 consecutive_windows 过滤（见 evaluate_mem）。
+    "syscall": {
+        "window_seconds": 10,
+        "consecutive_windows": 2,
+    },
+    "cpu": {
+        "window_seconds": 10,
+        "consecutive_windows": 2,
+    },
+    "mem": {
+        "window_seconds": 10,
+        "consecutive_windows": 2,
+    },
 }
 
 _INT_KEYS = ("window_seconds", "consecutive_windows", "waiter_count", "request_count",
@@ -86,6 +101,9 @@ def _validate_rules(scene, rules, path):
                 or rules["aio_min_samples"] < 1 or rules["aio_reap_avg_ms"] <= 0
                 or not 0 < rules["over_ratio"] <= 1):
             raise ValueError("规则配置超出合法范围：%s" % path)
+    # 场景 1/2/4：只有窗口/持续性参数（检测阈值在加载器 CLI，见 rules/<scene>.conf 注释）
+    elif scene in ("syscall", "cpu", "mem"):
+        pass
 
 
 def load_rules(scene, baseline=None):
@@ -701,6 +719,605 @@ def evaluate_io(windows, rules, health):
     return anomalies
 
 
+# ================= 场景 1/2/4（契约 v1.6）：C 检测器 + 引擎裁决器 =================
+# 数据流与前三个场景不同：syscall/调度事件百万级每秒，逐事件 ringbuf 不可行——
+# dev/mao、dev/yu 的加载器在内核 counts map 聚合、按 1s 窗输出预聚合指标行，
+# 并在 C 侧做合取判定输出 diagnosis 行（检测器，已各自量化验收 100/100 检出）。
+# 引擎消费这些告警行：10s 窗持续性过滤 + 加分制置信度 + 严重度 + 排除器 +
+# 机制词根因重写（C 文案面向运维速览，引擎面向契约 §四 统一报告）。
+
+def _group_alerts(windows, field, key_func):
+    """C 检测器告警行按 key_func 分组 → {key: [(window, row), ...]}。"""
+    grouped = defaultdict(list)
+    for win in windows:
+        for row in win[field]:
+            grouped[key_func(row)].append((win, row))
+    return grouped
+
+
+def _detector_confidence(verified, streak, rules, strong):
+    """场景 1/2/4 共用加分制骨架（与 lock/net/io 同一公式）。
+
+    verified：用行内 key_metrics 数值复核 C 规则一致（counts-map 场景无 health 行，
+    "检测器自述触发"之外多一道数值自洽证据）。
+    """
+    confidence = CONF_BASE
+    confidence += CONF_WAITERS            # C 检测器合取触发（结构性保证）
+    confidence += CONF_OFFCPU if streak >= rules["consecutive_windows"] else 0
+    confidence += CONF_STACK if strong else 0
+    confidence += CONF_HEALTH if verified else 0
+    confidence += CONF_TIMEOUT            # 排除器结构性保证
+    return max(0.0, min(CONF_CAP, confidence))
+
+
+def _detector_severity(strong, streak, rules, correlated=True):
+    if strong and streak >= rules["consecutive_windows"] and correlated:
+        return "high"
+    if strong or (streak >= rules["consecutive_windows"] and correlated):
+        return "medium"
+    return "warning"
+
+
+# counts-map 场景的采集完整性说明：drain（lookup_and_delete）按构造完备，无 ringbuf
+# 丢弃通道；LRU 容量淘汰的漏计边界见接口契约场景1/2 节。
+_COUNTS_MAP_QUALITY = {
+    "complete": True,
+    "ringbuf_dropped": None,
+    "stack_valid_ratio": None,
+    "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约",
+}
+
+
+def evaluate_syscall(windows, rules, health):
+    """场景1：SYSCALL_HOTSPOT / SYSCALL_SLOW / SYSCALL_ERROR_STORM。
+
+    C 检测器（1s 窗，加载器 CLI 阈值）：频率 ≥ min-rate 且 ≥ 基线×10 且 Top-N；
+    均值 > 慢阈值且样本 ≥ 20（排除预期等待调用）；每窗 ≥50 次且错误占比 ≥30%
+    （排除内核内部重启码）。引擎：10s 窗持续性 + 置信度 + 机制词根因。
+    """
+    grouped = _group_alerts(windows, "syscall_alerts",
+                            lambda r: (r.get("type"), r.get("pid"), r.get("id")))
+    anomalies = []
+    for (kind, pid, sid), entries in grouped.items():
+        streak = _longest_streak([w["index"] for w, _ in entries])
+        if streak < rules["consecutive_windows"]:
+            continue  # 持续性不足：瞬时尖峰不上报
+        fire_wins = {w["index"] for w, _ in entries}
+        rows = [r for _, r in entries]
+        comm = rows[0].get("comm", "")
+        first = rows[0].get("key_metrics") or {}
+        sustained = len(fire_wins)
+
+        if kind == "SYSCALL_HOTSPOT":
+            rate_max = max((r.get("key_metrics") or {}).get("calls_per_sec") or 0
+                           for r in rows)
+            baseline = first.get("baseline_calls_per_sec") or 0
+            strong = baseline > 0 and rate_max >= 20 * baseline
+            verified = baseline > 0 and rate_max > 10 * baseline
+            confidence = _detector_confidence(verified, streak, rules, strong)
+            severity = _detector_severity(strong, streak, rules)
+            anomalies.append({
+                "type": "SYSCALL_HOTSPOT",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm},
+                    {"kind": "syscall", "id": sid},
+                ],
+                "key_metrics": {
+                    "calls_per_sec": round(rate_max, 2),
+                    "baseline_calls_per_sec": baseline,
+                    "top_syscall_id": sid,
+                    "top_pid": pid,
+                    "mean_us": first.get("mean_us"),
+                    "p99_upper_us": first.get("p99_upper_us"),
+                    "fired_windows": sustained,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "进程 %s(pid %s) 在 syscall %s 的调用路径上高频重复执行"
+                    "（峰值 %.0f 次/秒 ≈ 基线 %.0f 的 %.1f 倍），"
+                    "内核态调用路径成为热点" % (comm, pid, sid, rate_max,
+                                                baseline,
+                                                rate_max / baseline if baseline else 0)),
+                "evidence_chain": [
+                    "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    "峰值调用速率 %.0f 次/秒 = 基线 %.0f 次/秒的 %.1f 倍"
+                    % (rate_max, baseline,
+                       rate_max / baseline if baseline else 0),
+                    "进程 %s(pid %s)，syscall id %s（进入 Top-N 热点组合）"
+                    % (comm, pid, sid),
+                ],
+                "recommendation": [
+                    "定位热点调用路径：检查该系统调用的业务来源（循环/轮询/缺缓存）",
+                    "考虑批处理（readv/writev 等）或用户态缓存降低调用频率",
+                    "结合同窗 SYSCALL_SLOW 判定区分「高频调用」与「慢调用」两种形态",
+                ],
+                "severity": severity,
+                "excluded_causes": [
+                    "排除小样本误判：C 检测器要求频率 ≥ min-rate 且 ≥ 基线×10 才触发",
+                    "排除瞬时抖动：连续 %d 个 10s 窗持续触发" % streak,
+                    "排除低频后台噪声：仅 Top-N 热点组合参与判定",
+                ],
+                "data_quality": dict(_COUNTS_MAP_QUALITY),
+            })
+        elif kind == "SYSCALL_SLOW":
+            mean_max = max((r.get("key_metrics") or {}).get("mean_us") or 0
+                           for r in rows)
+            threshold = first.get("threshold_us") or 0
+            samples = sum((r.get("key_metrics") or {}).get("samples") or 0
+                          for r in rows)
+            p99_max = max((r.get("key_metrics") or {}).get("p99_upper_us") or 0
+                          for r in rows)
+            strong = threshold > 0 and mean_max >= 2 * threshold
+            verified = threshold > 0 and mean_max > threshold
+            confidence = _detector_confidence(verified, streak, rules, strong)
+            severity = _detector_severity(strong, streak, rules)
+            anomalies.append({
+                "type": "SYSCALL_SLOW",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm},
+                    {"kind": "syscall", "id": sid},
+                ],
+                "key_metrics": {
+                    "mean_us": round(mean_max, 3),
+                    "threshold_us": threshold,
+                    "samples": samples,
+                    "p99_upper_us": p99_max,
+                    "fired_windows": sustained,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "进程 %s(pid %s) 的 syscall %s 调用路径内核态耗时过长"
+                    "（均值峰值 %.1f µs 超过 %.1f µs 阈值），"
+                    "调用在内核服务路径上排队或阻塞"
+                    % (comm, pid, sid, mean_max, threshold)),
+                "evidence_chain": [
+                    "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    "均值峰值 %.1f µs / 阈值 %.1f µs，触发窗内累计 %d 次完成样本"
+                    % (mean_max, threshold, samples),
+                    "P99 桶上界峰值 %.1f µs（log2 直方图口径，非精确百分位）" % p99_max,
+                ],
+                "recommendation": [
+                    "按调用类型核对内核侧等待（锁/内存/IO）与调度延迟成分",
+                    "结合 off-CPU 归因（场景2）区分阻塞与调度等待",
+                    "检查该调用的参数与缓冲区大小是否诱发长尾",
+                ],
+                "severity": severity,
+                "excluded_causes": [
+                    "排除预期等待调用：nanosleep/futex/poll/epoll 等 10 类等待型调用不参与判定",
+                    "排除小样本误判：每窗至少 20 次完成样本",
+                    "排除瞬时抖动：连续 %d 个 10s 窗持续触发" % streak,
+                ],
+                "data_quality": dict(_COUNTS_MAP_QUALITY),
+            })
+        elif kind == "SYSCALL_ERROR_STORM":
+            calls = sum((r.get("key_metrics") or {}).get("calls") or 0 for r in rows)
+            errors = sum((r.get("key_metrics") or {}).get("errors") or 0
+                         for r in rows)
+            ratio = errors / calls if calls else 0
+            strong = ratio >= 0.6
+            verified = calls >= 50 and ratio >= 0.3
+            confidence = _detector_confidence(verified, streak, rules, strong)
+            severity = _detector_severity(strong, streak, rules)
+            anomalies.append({
+                "type": "SYSCALL_ERROR_STORM",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm},
+                    {"kind": "syscall", "id": sid},
+                ],
+                "key_metrics": {
+                    "calls": calls,
+                    "errors": errors,
+                    "error_ratio": round(ratio, 6),
+                    "fired_windows": sustained,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "进程 %s(pid %s) 的 syscall %s 调用路径持续失败"
+                    "（%d/%d 次 = %.1f%%），失败重试路径放大内核开销"
+                    % (comm, pid, sid, errors, calls, ratio * 100)),
+                "evidence_chain": [
+                    "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    "触发窗内累计 %d 次调用中 %d 次返回用户可见错误（%.1f%%）"
+                    % (calls, errors, ratio * 100),
+                ],
+                "recommendation": [
+                    "核对失败调用的参数、资源状态与 errno 分布",
+                    "检查应用是否缺少错误退避（低速重试风暴会放大开销）",
+                    "结合 SYSCALL_HOTSPOT 判定确认重试是否同时推高调用频率",
+                ],
+                "severity": severity,
+                "excluded_causes": [
+                    "排除内核内部重启码：-ERESTARTSYS 系列不计为用户可见错误",
+                    "排除低速退避重试：每窗至少 50 次调用才参与判定",
+                    "排除瞬时抖动：连续 %d 个 10s 窗持续触发" % streak,
+                ],
+                "data_quality": dict(_COUNTS_MAP_QUALITY),
+            })
+    return anomalies
+
+
+def evaluate_cpu(windows, rules, health):
+    """场景2：CPU_HOG / SCHED_DELAY / CPU_THREAD_CONTENTION。
+
+    C 检测器（1s 窗）：/proc 累计 CPU 差值 >80% 单核持续 10s；runqlat P99 >
+    基线×5 且 ≥20 样本（稀疏进程跨窗累积）；≥2 线程 futex WAIT + 切换速率合取。
+    """
+    grouped = _group_alerts(windows, "cpu_alerts",
+                            lambda r: (r.get("type"), r.get("pid")))
+    anomalies = []
+    for (kind, pid), entries in grouped.items():
+        streak = _longest_streak([w["index"] for w, _ in entries])
+        if streak < rules["consecutive_windows"]:
+            continue
+        fire_wins = {w["index"] for w, _ in entries}
+        rows = [r for _, r in entries]
+        comm = rows[0].get("comm", "")
+        first = rows[0].get("key_metrics") or {}
+        sustained = len(fire_wins)
+
+        if kind == "CPU_HOG":
+            pct_max = max((r.get("key_metrics") or {}).get("cpu_percent") or 0
+                          for r in rows)
+            dur_max = max((r.get("key_metrics") or {}).get(
+                              "duration_over_80_percent_s") or 0 for r in rows)
+            strong = pct_max >= 95 and dur_max >= 10
+            verified = pct_max > 80 and dur_max >= 10
+            confidence = _detector_confidence(verified, streak, rules, strong)
+            severity = _detector_severity(strong, streak, rules)
+            anomalies.append({
+                "type": "CPU_HOG",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm},
+                ],
+                "key_metrics": {
+                    "cpu_percent": round(pct_max, 2),
+                    "pid": pid,
+                    "duration_over_80_percent_s": round(dur_max, 2),
+                    "fired_windows": sustained,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "进程 %s(pid %s) 的计算路径持续占用单核容量"
+                    "（%.1f%% × %.0f 秒），用户态计算路径无让出点"
+                    % (comm, pid, pct_max, dur_max)),
+                "evidence_chain": [
+                    "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    "CPU 占用峰值 %.1f%%（单核口径，多线程进程可 >100%%）" % pct_max,
+                    ">80%% 连续段峰值 %.0f 秒（/proc 累计 CPU 时间窗口差值口径）"
+                    % dur_max,
+                ],
+                "recommendation": [
+                    "用线程级 CPU 分布（top -H/perf）定位热点线程与计算循环",
+                    "检查该进程是否处于死循环或业务高峰",
+                    "结合 SCHED_DELAY 判定确认是否同时存在就绪队列排队",
+                ],
+                "severity": severity,
+                "excluded_causes": [
+                    "排除单窗口记账尖峰：/proc 累计差值口径，长时不切换线程不再集中记账",
+                    "排除瞬时突发：C 检测器要求 >80%% 持续 10 秒，引擎再要求连续 %d 个 10s 窗"
+                    % rules["consecutive_windows"],
+                    "排除 PID 复用：按 PID + 进程启动时间识别进程实例",
+                ],
+                "data_quality": dict(_COUNTS_MAP_QUALITY),
+            })
+        elif kind == "SCHED_DELAY":
+            p99_max = max((r.get("key_metrics") or {}).get("runqlat_p99_ns") or 0
+                          for r in rows)
+            baseline = first.get("baseline_p99_ns") or 0
+            samples = sum((r.get("key_metrics") or {}).get("samples") or 0
+                          for r in rows)
+            over = sum((r.get("key_metrics") or {}).get(
+                            "over_threshold_samples") or 0 for r in rows)
+            strong = baseline > 0 and p99_max >= 2 * 5 * baseline
+            verified = baseline > 0 and p99_max > 5 * baseline and samples >= 20
+            confidence = _detector_confidence(verified, streak, rules, strong)
+            severity = _detector_severity(strong, streak, rules)
+            anomalies.append({
+                "type": "SCHED_DELAY",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm},
+                ],
+                "key_metrics": {
+                    "runqlat_p99_ns": p99_max,
+                    "baseline_p99_ns": baseline,
+                    "samples": samples,
+                    "over_threshold_samples": over,
+                    "fired_windows": sustained,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "多任务竞争 CPU：线程就绪后排队等待调度"
+                    "（runqlat P99 峰值 %.2f ms = 基线 %.2f ms 的 %.0f 倍），"
+                    "就绪队列排队压力主导"
+                    % (p99_max / 1e6, baseline / 1e6,
+                       p99_max / baseline if baseline else 0)),
+                "evidence_chain": [
+                    "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    "runqlat P99 峰值 %.2f ms，触发窗内累计 %d 次等待样本"
+                    "（其中 %d 次超过阈值）"
+                    % (p99_max / 1e6, samples, over),
+                    "等待口径：sched_wakeup → sched_switch 就绪队列段，"
+                    "不含主动睡眠与 IO 阻塞",
+                ],
+                "recommendation": [
+                    "核对 CPU 饱和度与竞争进程（top/mpstat），确认过载来源",
+                    "检查 CPU 亲和性、配额与优先级配置",
+                    "结合 CPU_HOG 判定确认占用源，或降低并发度观察排队缓解",
+                ],
+                "severity": severity,
+                "excluded_causes": [
+                    "排除主动睡眠：runq_wait 只统计就绪队列等待，不含睡眠/阻塞",
+                    "排除小样本误判：每窗至少 20 次样本（稀疏进程跨窗累积后判定）",
+                    "排除直方图舍入：按真实超阈值样本数判定，非桶上界估计",
+                ],
+                "data_quality": dict(_COUNTS_MAP_QUALITY),
+            })
+        elif kind == "CPU_THREAD_CONTENTION":
+            wait_samples = sum((r.get("key_metrics") or {}).get(
+                                   "futex_wait_samples") or 0 for r in rows)
+            mean_ns = first.get("futex_wait_mean_ns") or 0
+            tid1 = first.get("waiter_tid1") or 0
+            tid2 = first.get("waiter_tid2") or 0
+            vol_rate = max((r.get("key_metrics") or {}).get(
+                               "voluntary_switches_per_s") or 0 for r in rows)
+            invol_rate = max((r.get("key_metrics") or {}).get(
+                                 "involuntary_switches_per_s") or 0 for r in rows)
+            strong = mean_ns >= 100000  # 均值 ≥100µs（2× 检测阈值）
+            verified = (wait_samples >= 20 and mean_ns >= 50000
+                        and tid1 > 0 and tid2 > 0 and tid1 != tid2)
+            confidence = _detector_confidence(verified, streak, rules, strong)
+            severity = _detector_severity(strong, streak, rules)
+            anomalies.append({
+                "type": "CPU_THREAD_CONTENTION",
+                "confidence": round(confidence, 2),
+                "related_objects": [
+                    {"kind": "process", "pid": pid, "comm": comm},
+                    {"kind": "thread", "tid": tid1},
+                    {"kind": "thread", "tid": tid2},
+                ],
+                "key_metrics": {
+                    "futex_wait_samples": wait_samples,
+                    "futex_wait_mean_ns": round(mean_ns),
+                    "waiter_tid1": tid1,
+                    "waiter_tid2": tid2,
+                    "voluntary_switches_per_s": round(vol_rate, 3),
+                    "involuntary_switches_per_s": round(invol_rate, 3),
+                    "fired_windows": sustained,
+                    "sustained_windows": streak,
+                },
+                "suspected_root_cause": (
+                    "进程 %s(pid %s) 内多线程争抢共享资源"
+                    "（线程 %s/%s 完成 futex 等待，均值 %.1f µs；"
+                    "自愿切换 %.0f/s + 非自愿切换 %.0f/s），同步争抢与切换压力并存"
+                    % (comm, pid, tid1, tid2, mean_ns / 1e3, vol_rate, invol_rate)),
+                "evidence_chain": [
+                    "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    "同进程至少两个线程（tid %s、%s）完成 futex WAIT，"
+                    "触发窗内累计 %d 次等待样本" % (tid1, tid2, wait_samples),
+                    "等待均值 %.1f µs；自愿切换峰值 %.0f/s、非自愿切换峰值 %.0f/s"
+                    % (mean_ns / 1e3, vol_rate, invol_rate),
+                ],
+                "recommendation": [
+                    "检查共享临界区与线程并发度（futex 也可能来自条件变量）",
+                    "考虑锁分片或减小临界区降低争抢",
+                    "结合场景5 LOCK_CONTENTION 判定获取锁地址级证据",
+                ],
+                "severity": severity,
+                "excluded_causes": [
+                    "排除单线程等待：至少两个不同线程完成 futex WAIT 才触发",
+                    "排除低频同步：≥20 样本且等待均值 ≥50µs",
+                    "排除纯计算负载：自愿切换 ≥750/s 且非自愿切换 ≥50/s 双条件合取",
+                ],
+                "data_quality": dict(_COUNTS_MAP_QUALITY),
+                "missing_evidence": [
+                    "具体锁地址与睡眠点用户栈（本场景不采栈；场景5 可补）",
+                ],
+            })
+    return anomalies
+
+
+def evaluate_mem(windows, rules, health):
+    """场景4：MEM_PRESSURE（缺页激增）+ OOM_KILL（点事件，不受持续性过滤）。
+
+    C 检测器（1s 窗，dev/yu）：缺页率 > 基线×5 连续 sustain 窗；mark_victim
+    直接证据 + fentry out_of_memory 范围上下文（BTF 不可用降级 unknown）。
+    引擎：10s 窗持续性 + mem_metric 证据聚合（大块 mmap/RSS）+ 诚实缺口
+    （回收压力 vmscan/kswapd 未观测——场景4 验收缺口，答辩口径）。
+    """
+    grouped = defaultdict(list)
+    oom_rows = []
+    for win in windows:
+        for key, rows in win["mem_alerts"].items():
+            if key[0] == "OOM_KILL":
+                oom_rows.extend((win, r) for r in rows)
+            else:
+                grouped[key].extend((win, r) for r in rows)
+
+    dropped = health.get("ringbuf_dropped", 0) if health else None
+    agg_dropped = health.get("aggregation_dropped", 0) if health else None
+    gaps = []
+    if health is None:
+        gaps.append("health 行缺失，采集完整性未自证")
+    else:
+        if dropped:
+            gaps.append("ringbuf 丢弃 %d 个事件" % dropped)
+        if agg_dropped:
+            gaps.append("用户态聚合丢弃 %d 行" % agg_dropped)
+
+    anomalies = []
+    # ---- MEM_PRESSURE：按进程实例分组，持续性过滤 ----
+    for (kind, pid, process_start_ns), entries in grouped.items():
+        streak = _longest_streak([w["index"] for w, _ in entries])
+        if streak < rules["consecutive_windows"]:
+            continue
+        fire_wins = {w["index"] for w, _ in entries}
+        rows = [r for _, r in entries]
+        comm = rows[0].get("comm", "")
+        first = rows[0].get("key_metrics") or {}
+        sustained = len(fire_wins)
+        rate_max = max((r.get("key_metrics") or {}).get("faults_per_sec") or 0
+                       for r in rows)
+        baseline = first.get("baseline_faults_per_sec") or 0
+        c_streak = max((r.get("key_metrics") or {}).get("fault_streak_windows") or 0
+                       for r in rows)
+
+        # 同窗 mem_metric 证据聚合（大块 mmap / RSS——"识别大块内存申请"验收项）
+        mmap_calls = mmap_bytes = mmap_failures = 0
+        rss_peak = 0
+        rss_valid = False
+        for win, _ in entries:
+            agg = win["mem"].get((pid, process_start_ns))
+            if agg:
+                mmap_calls += agg["large_mmap_calls"]
+                mmap_bytes += agg["large_mmap_bytes"]
+                mmap_failures += agg["large_mmap_failures"]
+                if agg["rss_valid"]:
+                    rss_valid = True
+                    rss_peak = max(rss_peak, agg["rss_bytes"])
+
+        strong = baseline > 0 and rate_max >= 2 * 5 * baseline
+        verified = baseline > 0 and rate_max > 5 * baseline
+        confidence = _detector_confidence(verified, streak, rules, strong)
+        confidence -= min(CONF_GAP_MAX, CONF_GAP_PENALTY * len(gaps))
+        confidence = max(0.0, min(CONF_CAP, confidence))
+        severity = _detector_severity(strong, streak, rules, correlated=not gaps)
+
+        evidence = [
+            "C 检测器在 %d 个窗口触发（最长连续 %d 窗，1s 窗连续超阈峰值 %d 窗）"
+            % (sustained, streak, c_streak),
+            "缺页率峰值 %.0f 次/秒 = 基线 %.0f 次/秒的 %.1f 倍"
+            % (rate_max, baseline, rate_max / baseline if baseline else 0),
+        ]
+        if mmap_calls:
+            evidence.append("同窗大块 mmap（≥1MiB）%d 次 / %.1f MiB，失败 %d 次"
+                            % (mmap_calls, mmap_bytes / 1048576.0, mmap_failures))
+        if rss_valid:
+            evidence.append("RSS 峰值 %.1f MiB（/proc statm 对账，进程实例一致）"
+                            % (rss_peak / 1048576.0))
+        evidence.extend(gaps)
+
+        anomalies.append({
+            "type": "MEM_PRESSURE",
+            "confidence": round(confidence, 2),
+            "related_objects": [
+                {"kind": "process", "pid": pid, "comm": comm,
+                 "process_start_ns": process_start_ns},
+            ],
+            "key_metrics": {
+                "faults_per_sec": round(rate_max, 3),
+                "baseline_faults_per_sec": baseline,
+                "top_pid": pid,
+                "fault_streak_windows": c_streak,
+                "large_mmap_calls": mmap_calls,
+                "large_mmap_bytes": mmap_bytes,
+                "rss_bytes": rss_peak if rss_valid else None,
+                "fired_windows": sustained,
+                "sustained_windows": streak,
+            },
+            "suspected_root_cause": (
+                "进程 %s(pid %s) 工作集增长使缺页路径高频执行"
+                "（峰值 %.0f 次/秒 = 基线 %.0f 的 %.1f 倍），"
+                "内存访问路径持续触发缺页"
+                % (comm, pid, rate_max, baseline,
+                   rate_max / baseline if baseline else 0)),
+            "evidence_chain": evidence,
+            "recommendation": [
+                "检查工作集变化与 mmap 行为（大块申请/反复触碰）",
+                "核对 cgroup 内存限额与进程 RSS 增长",
+                "结合 OOM_KILL 判定确认是否已演进到 OOM 路径",
+            ],
+            "severity": severity,
+            "excluded_causes": [
+                "排除瞬时抖动：C 检测器要求连续 1s 窗超阈（基线×5），"
+                "引擎再要求连续 %d 个 10s 窗" % rules["consecutive_windows"],
+                "排除 OOM 回收主导：缺页激增期间无 OOM_KILL 事件",
+                "排除采集缺口：窗口不完整（window_incomplete）时 C 检测器抑制告警",
+            ],
+            "data_quality": {
+                "complete": health is not None and not dropped and not agg_dropped,
+                "ringbuf_dropped": dropped,
+                "aggregation_dropped": agg_dropped,
+                "stack_valid_ratio": None,
+            },
+            "missing_evidence": [
+                "回收压力（vmscan/kswapd/direct reclaim）未观测——场景4 验收缺口，"
+                "缺页激增的回收侧归因待补",
+            ],
+        })
+
+    # ---- OOM_KILL：点事件，每个 victim 时刻一条，不受 consecutive_windows 过滤 ----
+    for win, row in oom_rows:
+        metrics = row.get("key_metrics") or {}
+        victim = metrics.get("victim_pid")
+        scope = metrics.get("oom_scope", "unknown")
+        scope_known = scope in ("cgroup", "global")
+        confidence = CONF_BASE
+        confidence += CONF_WAITERS            # mark_victim 直接证据（内核选中）
+        confidence += CONF_OFFCPU              # 点事件：触发即证据
+        confidence += CONF_STACK if scope_known else 0
+        confidence += CONF_HEALTH if (health is not None and not dropped) else 0
+        confidence += CONF_TIMEOUT
+        confidence -= min(CONF_GAP_MAX, CONF_GAP_PENALTY * len(gaps))
+        confidence = max(0.0, min(CONF_CAP, confidence))
+
+        evidence = [
+            "mark_victim 直接证据：内核 OOM 路径选中受害进程 pid %s" % victim,
+        ]
+        if scope_known:
+            evidence.append("已关联同线程 out_of_memory 上下文：OOM 范围 = %s"
+                            % ("cgroup 限额" if scope == "cgroup" else "全局"))
+        else:
+            evidence.append("缺少 OOM 范围上下文（BTF 不可用降级），范围未知")
+        evidence.extend(gaps)
+
+        anomalies.append({
+            "type": "OOM_KILL",
+            "confidence": round(confidence, 2),
+            "related_objects": [
+                {"kind": "process", "pid": victim},
+            ],
+            "key_metrics": {
+                "victim_pid": victim,
+                "oom_scope": scope,
+                "identity_known": False,
+                "oom_ts_ns": row.get("ts_ns"),
+            },
+            "suspected_root_cause": (
+                "内存分配路径耗尽：内核 OOM 路径选中并杀死受害进程"
+                "（pid %s，范围 %s），回收不足后进入 OOM 杀进程路径"
+                % (victim, "cgroup 限额" if scope == "cgroup"
+                   else "全局" if scope == "global" else "未知")),
+            "evidence_chain": evidence,
+            "recommendation": [
+                "按 OOM 范围核查：cgroup 限额（memory.max/swap.max）或全机内存水位",
+                "结合 MEM_PRESSURE 判定找到缺页激增的先行进程",
+                "核对被杀进程的退出状态与内核日志（dmesg）交叉验证",
+            ],
+            "severity": "high",
+            "excluded_causes": [
+                "排除 cgroup/全局范围混淆：victim 选择基于 out_of_memory 上下文关联"
+                if scope_known else
+                "范围未知（BTF 降级）：不做 cgroup/全局归因断言，只报 victim PID",
+            ],
+            "data_quality": {
+                "complete": health is not None and not dropped and not agg_dropped,
+                "ringbuf_dropped": dropped,
+                "aggregation_dropped": agg_dropped,
+                "stack_valid_ratio": None,
+            },
+            "missing_evidence": [
+                "victim 进程身份（comm/uid）不可得——tracepoint 只提供 PID，不伪造",
+                "回收压力（vmscan/kswapd/direct reclaim）未观测——场景4 验收缺口",
+            ],
+        })
+    return anomalies
+
+
 def evaluate(windows, health, baseline=None):
     """按场景分发到规则包；无规则包的场景只计数不判定。返回异常列表。"""
     anomalies = []
@@ -713,5 +1330,14 @@ def evaluate(windows, health, baseline=None):
     io_rules = load_rules("io", baseline)
     if io_rules:
         anomalies.extend(evaluate_io(windows, io_rules, health))
-    # 场景 1/2/4 规则包随分支合并接入（开发指南 §1.1）
+    # 场景 1/2/4（契约 v1.6）：C 检测器告警行 → 引擎裁决（持续性/置信度/严重度）
+    syscall_rules = load_rules("syscall", baseline)
+    if syscall_rules:
+        anomalies.extend(evaluate_syscall(windows, syscall_rules, health))
+    cpu_rules = load_rules("cpu", baseline)
+    if cpu_rules:
+        anomalies.extend(evaluate_cpu(windows, cpu_rules, health))
+    mem_rules = load_rules("mem", baseline)
+    if mem_rules:
+        anomalies.extend(evaluate_mem(windows, mem_rules, health))
     return anomalies

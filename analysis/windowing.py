@@ -12,7 +12,24 @@ from collections import defaultdict
 
 
 def _new_window(index):
-    return {"index": index, "counts": defaultdict(int), "lock": {}, "net": {}, "io": {}}
+    return {"index": index, "counts": defaultdict(int), "lock": {}, "net": {}, "io": {},
+            # 场景 1/2/4（契约 v1.6）：C 检测器告警行按 ts 落窗，引擎做持续性/置信度裁决
+            "syscall_alerts": [], "cpu_alerts": [], "mem_alerts": {},
+            "mem": {}}
+
+
+def _new_mem_agg():
+    # 键 = (pid, process_start_ns)：mem_metric 是 1s 预聚合行，10s 窗内再累加作证据
+    return {
+        "faults": 0,
+        "faults_per_sec_max": 0.0,
+        "large_mmap_calls": 0,
+        "large_mmap_bytes": 0,
+        "large_mmap_failures": 0,
+        "rss_valid": False,
+        "rss_bytes": 0,
+        "comm": "",
+    }
 
 
 def _new_io_agg():
@@ -70,6 +87,8 @@ def aggregate(lines, window_seconds, thresholds=None):
 
     windows：按窗口 index 升序的列表，每项含 counts（场景→事件数）与
               lock（(pid, uaddr) → 窗口内聚合指标）。
+              场景 1/2/4（契约 v1.6）：syscall_alerts/cpu_alerts（C 检测器告警行）、
+              mem_alerts（(type, pid, 实例) → 告警行）、mem（mem_metric 证据聚合）。
     health：契约 v1.2 的 health 附属行（ringbuf_dropped），无则 None。
     ts_min / ts_max：全部事件 ts_ns 的最小/最大值（报告时间窗用）。
     thresholds：io 场景的超阈计数阈值 {"service_ns", "queue_ns", "aio_ns"}，
@@ -182,6 +201,41 @@ def aggregate(lines, window_seconds, thresholds=None):
             if not agg["comm"]:
                 agg["comm"] = evt.get("comm", "")
                 agg["process_start_ns"] = evt.get("process_start_ns") or 0
+
+        # 场景 1/2（dev/mao 加载器）：C 检测器 diagnosis 行落窗（引擎裁决持续性/置信度）
+        if scene == "syscall" and evt.get("event") == "diagnosis":
+            win["syscall_alerts"].append(evt)
+        if scene == "cpu" and evt.get("event") == "diagnosis":
+            win["cpu_alerts"].append(evt)
+
+        # 场景 4（dev/yu 加载器）：diagnosis 行落窗；mem_metric 预聚合行按进程实例累加
+        if scene == "mem":
+            if evt.get("event") == "diagnosis":
+                kind = evt.get("type")
+                if kind == "OOM_KILL":
+                    # OOM 是点事件：每个 victim 时刻独立记录（pid+ts 防同 pid 多次 kill 合并）
+                    win["mem_alerts"].setdefault(("OOM_KILL", evt.get("pid"),
+                                                  evt.get("ts_ns")), []).append(evt)
+                else:
+                    win["mem_alerts"].setdefault((kind, evt.get("pid"),
+                                                  evt.get("process_start_ns")), []).append(evt)
+            elif evt.get("event") == "mem_metric":
+                key = (evt.get("pid"), evt.get("process_start_ns"))
+                agg = win["mem"].get(key)
+                if agg is None:
+                    agg = win["mem"][key] = _new_mem_agg()
+                agg["faults"] += evt.get("faults") or 0
+                agg["faults_per_sec_max"] = max(agg["faults_per_sec_max"],
+                                                evt.get("faults_per_sec") or 0)
+                agg["large_mmap_calls"] += evt.get("large_mmap_calls") or 0
+                agg["large_mmap_bytes"] += evt.get("large_mmap_bytes") or 0
+                agg["large_mmap_failures"] += evt.get("large_mmap_failures") or 0
+                if evt.get("rss_valid"):
+                    agg["rss_valid"] = True
+                    agg["rss_bytes"] = max(agg["rss_bytes"],
+                                           evt.get("rss_bytes") or 0)
+                if not agg["comm"]:
+                    agg["comm"] = evt.get("comm", "")
 
     windows = [wins[i] for i in sorted(wins)]
     return windows, health, ts_min, ts_max
