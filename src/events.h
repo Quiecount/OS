@@ -50,12 +50,16 @@ struct ev_io {
     unsigned long long queue_ns;   // 最后一次入队(insert)→下发(issue)；0 = 未配对（合并请求等边界）
 };
 
-// 场景 4：内存抖动 / OOM 风险
+// 场景 4：内存抖动 / OOM 风险（2026-12-06 完整实现，契约 v1.6；探针移植自 dev/yu 617582c）
+// 数据流说明：缺页/大块 mmap 走内核 counts map（PERCPU_HASH 累计，加载器按窗差分）——
+// 缺页可达百万级/秒，逐事件 ringbuf 不可行；仅 OOM victim 走 ringbuf 事件。
+enum oom_scope { OSMEDIC_OOM_UNKNOWN, OSMEDIC_OOM_GLOBAL, OSMEDIC_OOM_CGROUP };
 struct ev_mem {
     struct ev_common c;
-    unsigned long addr;         // 缺页地址
-    // TODO(阶段2)：缺页速率统计（按时间窗口计数）、sys_enter_mmap 大块申请、
-    //              oom/oom_mark_victim 事件（OOM 直接证据）
+    unsigned long addr;         // 缺页地址（mem_metric 窗口行内为累计值；OOM 事件为 0）
+    // 2026-12-06 追加（只加不改，契约 v1.6）：
+    unsigned int kind;          // 1 = OOM victim 事件（mark_victim 触发）
+    unsigned int oom_scope;     // OOM 范围：0=未知（无 fentry 上下文）1=全局 2=cgroup 限额
 };
 
 // 场景 5：锁竞争

@@ -25,7 +25,7 @@ TEST_BINS := $(BUILD)/futex_calib $(BUILD)/futex_bomb $(BUILD)/net_connect
 
 .PHONY: all clean
 
-all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/syscall_hotspot $(BUILD)/cpu_hog $(BUILD)/lock_contention $(BUILD)/net_latency $(BUILD)/io_latency $(FAULT_BINS) $(TEST_BINS)
+all: $(BPF_OBJS) $(BUILD)/execsnoop $(BUILD)/syscall_hotspot $(BUILD)/cpu_hog $(BUILD)/lock_contention $(BUILD)/net_latency $(BUILD)/io_latency $(BUILD)/mem_pressure $(FAULT_BINS) $(TEST_BINS)
 
 # 从当前内核 BTF 自动生成内核类型头（只在缺失时执行；git 不跟踪）
 src/vmlinux.h:
@@ -79,6 +79,14 @@ $(BUILD)/syscall_hotspot $(BUILD)/cpu_hog: $(BUILD)/%: src/loader/%.c $(BUILD)/%
 	src/common/runq_sparse.h src/common/extended_rules.h
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall -I$(BUILD) -Isrc -Isrc/common $< -o $@ -lbpf -lelf -lz -lm
+
+# 场景4 的用户态加载器（内存压力/OOM，见 docs/接口契约.md §2.3.1）
+$(BUILD)/mem_pressure.o: src/loader/mem_pressure.c src/events.h
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -Wall -Isrc -c $< -o $@
+
+$(BUILD)/mem_pressure: $(BUILD)/mem_pressure.o $(BUILD)/mem_pressure.bpf.o
+	$(CC) $< -o $@ -lbpf -lelf -lz
 
 # 故障注入工具
 $(BUILD)/syscall_bomb: faults/syscall_bomb.c
