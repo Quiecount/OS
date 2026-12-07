@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import evaluate, load_rules  # noqa: E402
 from windowing import aggregate  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "report"))
 
 
 def mono_to_iso(ts_ns, offset_seconds):
@@ -34,6 +35,12 @@ def main():
                     help="覆盖规则包的窗口秒数（默认用 rules/*.conf 的 window_seconds）")
     ap.add_argument("--baseline", default=None,
                     help="baseline.py 产出的校准文件（P95×multiplier 覆盖 conf 阈值）")
+    ap.add_argument("--llm", action="store_true",
+                    help="启用大模型复核（默认关闭 = 纯规则报告；契约 v1.7 llm_review 字段）")
+    ap.add_argument("--no-llm", action="store_true",
+                    help="强制关闭大模型复核（降级开关，验收用；与 --llm 同给时以本开关为准）")
+    ap.add_argument("--llm-review", default=None,
+                    help="LLM 复核结果另存 JSON（前端/答辩留档）")
     args = ap.parse_args()
 
     baseline = None
@@ -72,6 +79,16 @@ def main():
         },
         "anomalies": anomalies,
     }
+
+    # 阶段4：LLM 复核（只解释不裁决；任何失败降级 unavailable，报告其余不变）
+    if args.llm and not args.no_llm:
+        import llm_review  # noqa: E402 （report/ 目录，见上方 sys.path）
+        report = llm_review.annotate(report)
+        if args.llm_review:
+            with open(args.llm_review, "w", encoding="utf-8") as stream:
+                json.dump([a.get("llm_review") for a in report["anomalies"]],
+                          stream, ensure_ascii=False, indent=2)
+
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
