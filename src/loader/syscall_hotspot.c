@@ -13,10 +13,10 @@
 #include <bpf/libbpf.h>
 #include "monitor_util.h"
 #include "osmedic.h"
+#include "extended_rules.h"
 #include "syscall_hotspot.skel.h"
 
 #define MAX_ROWS 4096
-static int pretty;
 static double slow_us = 10000.0;
 static unsigned int slow_min_samples = 20;
 static int output_histogram;
@@ -99,7 +99,6 @@ static int expected_wait(unsigned int id)
 static void emit_slow(FILE *out, const struct syscall_row *r, double mean_us,
                       unsigned long long p99, const char *start, const char *end)
 {
-    if (pretty) { fprintf(out, "ALERT SYSCALL_SLOW pid=%u id=%u mean_us=%.3f\n", r->key.pid, r->key.syscall_id, mean_us); return; }
     fprintf(out, "{\"scene\":\"syscall\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
             (unsigned long long)monitor_now_ns(CLOCK_MONOTONIC), r->key.pid, r->value.uid);
     monitor_json_string(out, r->value.comm);
@@ -139,6 +138,7 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
                 memcpy(to->comm, from->comm, sizeof(to->comm));
                 to->calls += from->calls;
                 to->total_ns += from->total_ns;
+                to->errors += from->errors;
                 for (unsigned int j = 0; j < OSMEDIC_HIST_SLOTS; ++j)
                     to->buckets[j] += from->buckets[j];
             }
@@ -161,12 +161,18 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
         r->value.comm[OSMEDIC_COMM_LEN - 1] = '\0';
         if (!expected_wait(r->key.syscall_id) && r->value.calls >= slow_min_samples && mean_us > slow_us)
             emit_slow(out, r, mean_us, p99, start, end);
-        if (i >= top) continue;
-        if (pretty) {
-            fprintf(out, "SYSCALL pid=%u id=%u calls=%llu rate=%.2f/s mean_us=%.3f p99_upper_us=%llu\n", r->key.pid, r->key.syscall_id, r->value.calls, rate, mean_us, p99);
-            if (rate >= min_rate && rate >= baseline_rate * 10.0) fprintf(out, "ALERT SYSCALL_HOTSPOT pid=%u id=%u\n", r->key.pid, r->key.syscall_id);
-            continue;
+        if (!expected_wait(r->key.syscall_id) && syscall_error_storm(r->value.calls, r->value.errors)) {
+            fprintf(out, "{\"scene\":\"syscall\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
+                    (unsigned long long)ts_ns, r->key.pid, r->value.uid);
+            monitor_json_string(out, r->value.comm);
+            fprintf(out, ",\"id\":%u,\"schema_version\":1,\"event\":\"diagnosis\",\"type\":\"SYSCALL_ERROR_STORM\",\"window\":{\"start\":", r->key.syscall_id);
+            monitor_json_string(out, start); fputs(",\"end\":", out); monitor_json_string(out, end);
+            fprintf(out, "},\"related_objects\":[{\"kind\":\"process\",\"pid\":%u},{\"kind\":\"syscall\",\"id\":%u}],\"key_metrics\":{\"calls\":%llu,\"errors\":%llu,\"error_ratio\":%.6f,\"minimum_calls\":50,\"error_ratio_threshold\":0.30},",
+                    r->key.pid, r->key.syscall_id, r->value.calls, r->value.errors,
+                    (double)r->value.errors/r->value.calls);
+            fputs("\"suspected_root_cause\":\"同一系统调用连续返回错误\",\"evidence_chain\":[\"sys_exit 返回用户可见错误\",\"完成调用至少 50 次且错误比例至少 30%\"],\"recommendation\":[\"检查失败调用参数、资源状态和重试退避\"]}\n", out);
         }
+        if (i >= top) continue;
         fprintf(out, "{\"scene\":\"syscall\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
                 (unsigned long long)ts_ns, r->key.pid, r->value.uid);
         monitor_json_string(out, r->value.comm);
@@ -186,6 +192,8 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
                 fprintf(out, "%s%llu", j ? "," : "", r->value.buckets[j]);
             fputc(']', out);
         }
+        fprintf(out, ",\"errors\":%llu,\"error_ratio\":%.6f", r->value.errors,
+                r->value.calls ? (double)r->value.errors/r->value.calls : 0);
         fputs("}\n", out);
         if (rate < min_rate || rate < baseline_rate * 10.0)
             continue;
@@ -207,15 +215,25 @@ static int emit_window(int fd, FILE *out, double seconds, unsigned int top,
                 rate, baseline_rate, r->key.syscall_id, r->key.pid, mean_us, p99);
         fputs("\"suspected_root_cause\":\"进程频繁执行同一系统调用\",\"evidence_chain\":[\"该进程/系统调用组合进入当前窗口 Top-N\",\"调用频率超过配置基线的 10 倍\"],\"recommendation\":[\"检查高频调用路径并考虑批处理或缓存\"]}\n", out);
     }
-    if (fflush(out) || ferror(out)) goto fail;
+    fflush(out);
     free(cpu_values);
     free(rows);
     return 0;
 fail:
-    fprintf(stderr, "读取 syscall map 或输出失败: %s\n", strerror(errno));
+    fprintf(stderr, "读取 syscall map 失败: %s\n", strerror(errno));
     free(cpu_values);
     free(rows);
     return -1;
+}
+
+static int parse_positive(const char *arg, unsigned int *value)
+{
+    char *end;
+    unsigned long n = strtoul(arg, &end, 10);
+    if (!arg[0] || *end || n == 0 || n > 86400)
+        return -1;
+    *value = n;
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -232,7 +250,6 @@ int main(int argc, char **argv)
         {"histogram", no_argument, NULL, 'H'},
         {"shared-stats", no_argument, NULL, 'S'},
         {"cached-exit", no_argument, NULL, 'C'},
-        {"pretty", no_argument, NULL, 'P'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
     };
@@ -249,38 +266,36 @@ int main(int argc, char **argv)
         char *endptr;
         switch (opt) {
         case 'o': path = optarg; break;
-        case 'P': pretty = 1; break;
-        case 'i': if (monitor_parse_uint(optarg, &interval, 86400, false)) return 1; break;
-        case 'd': if (strcmp(optarg, "0") && monitor_parse_uint(optarg, &duration, 86400, false)) return 1; break;
-        case 't': if (monitor_parse_uint(optarg, &top, 86400, false)) return 1; break;
+        case 'i': if (parse_positive(optarg, &interval)) return 2; break;
+        case 'd': if (strcmp(optarg, "0") && parse_positive(optarg, &duration)) return 2; break;
+        case 't': if (parse_positive(optarg, &top)) return 2; break;
         case 'b':
         case 's':
         case 'm': {
             double v = strtod(optarg, &endptr);
-            if (!optarg[0] || *endptr || !isfinite(v) || v <= 0 || v > 1000000000) return 1;
+            if (!optarg[0] || *endptr || !isfinite(v) || v <= 0 || v > 1000000000) return 2;
             if (opt == 'b') baseline_rate = v;
             else if (opt == 's') slow_us = v;
             else min_rate = v;
             break;
         }
-        case 'n': if (monitor_parse_uint(optarg, &slow_min_samples, 86400, false)) return 1; break;
+        case 'n': if (parse_positive(optarg, &slow_min_samples)) return 2; break;
         case 'H': output_histogram = 1; break;
         case 'S': shared_stats = 1; break;
         case 'C': cached_exit_identity = 1; break;
         case 'h':
-            fputs("syscall_hotspot [-o FILE|-] [-i SEC] [-d SEC] [-t TOP] [--baseline-rate CALLS/S] [--min-rate CALLS/S] [--slow-us US] [--slow-min-samples N] [--histogram] [--shared-stats] [--cached-exit (experimental)] [--pretty]\n", stderr);
+            fputs("syscall_hotspot [-o FILE|-] [-i SEC] [-d SEC] [-t TOP] [--baseline-rate CALLS/S] [--min-rate CALLS/S] [--slow-us US] [--slow-min-samples N] [--histogram] [--shared-stats] [--cached-exit (experimental)]\n", stderr);
             return 0;
-        default: return 1;
+        default: return 2;
         }
     }
-    if (optind != argc || top > MAX_ROWS) return 1;
+    if (optind != argc || top > MAX_ROWS) return 2;
     if (strcmp(path, "-")) {
         out = fopen(path, "a");
         if (!out) { perror(path); return 1; }
     }
     signal(SIGINT, monitor_signal);
     signal(SIGTERM, monitor_signal);
-    signal(SIGPIPE, SIG_IGN);
     skel = syscall_hotspot_bpf__open();
     if (!skel) goto done;
     skel->rodata->ignored_pid = getpid();
@@ -301,9 +316,7 @@ int main(int argc, char **argv)
     monitor_timestamp(start, sizeof(start));
     while (!monitor_stop) {
         uint64_t now;
-        uint64_t next = last + (uint64_t)interval * 1000000000ULL;
-        uint64_t stop = duration ? begin + (uint64_t)duration * 1000000000ULL : UINT64_MAX;
-        monitor_wait_until(next < stop ? next : stop);
+        monitor_wait_until(last + (uint64_t)interval * 1000000000ULL);
         now = monitor_now_ns(CLOCK_MONOTONIC);
         if (now <= last) break;
         monitor_timestamp(end, sizeof(end));
@@ -318,7 +331,6 @@ int main(int argc, char **argv)
     result = 0;
 done:
     syscall_hotspot_bpf__destroy(skel);
-    if (out != stdout && fclose(out)) result = 1;
-    else if (out == stdout && fflush(out)) result = 1;
+    if (out != stdout) fclose(out);
     return result;
 }

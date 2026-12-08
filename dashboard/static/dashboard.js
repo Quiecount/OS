@@ -3,10 +3,11 @@
 const sceneInfo = {
   syscall: { name: "系统调用", code: "SYS", caption: "高频调用与耗时异常", label: "调用频率", unit: "次/s", divisor: 1 },
   cpu: { name: "CPU 与调度", code: "CPU", caption: "持续高占用与运行队列等待", label: "调度延迟 P99", unit: "µs", divisor: 1 },
-  io: { name: "I/O 延迟", code: "I/O", caption: "块层排队、服务与 AIO 取回等待", label: "延迟 P99", unit: "ms", divisor: 1000000 },
+  io: { name: "I/O 延迟", code: "I/O", caption: "块层排队、服务与 AIO 取回等待", label: "I/O 延迟", unit: "ms", divisor: 1000000 },
   mem: { name: "内存与 OOM", code: "MEM", caption: "持续高缺页、工作集与 OOM 事件", label: "缺页频率", unit: "次/s", divisor: 1 },
-  lock: { name: "锁竞争", code: "LOCK", caption: "futex 并发等待、离栈时间与调用栈", label: "锁等待 P99", unit: "ms", divisor: 1000000 },
+  lock: { name: "锁竞争", code: "LOCK", caption: "futex 并发等待、离 CPU 时间与调用栈", label: "锁等待", unit: "ms", divisor: 1000000 },
 };
+sceneInfo.net = { name: "网络服务延迟", code: "NET", caption: "UDP 查询响应与 TCP 建连耗时", label: "网络服务耗时", unit: "ms", divisor: 1000000 };
 const types = {
   SYSCALL_HOTSPOT: "系统调用热点",
   SYSCALL_SLOW: "慢系统调用",
@@ -18,15 +19,18 @@ const types = {
   MEM_PRESSURE: "持续高缺页",
   OOM_KILL: "OOM 受害进程",
   LOCK_CONTENTION: "锁竞争",
+  NET_LATENCY: "网络服务延迟",
+  CPU_THREAD_CONTENTION: "CPU 线程竞争",
 };
-const statuses = { idle: "等待采集", running: "采集中", stopping: "正在结束采集", complete: "采集已结束", failed: "采集失败" };
-const findingStatus = { observed_scope: "已观测范围", candidate: "候选原因", insufficient_data: "证据不完整" };
+const statuses = { idle: "等待采集", running: "采集中", stopping: "正在结束采集", analyzing: "规则引擎正在生成报告", complete: "采集已结束", failed: "采集失败" };
+const severities = { high: "高", medium: "中", warning: "提示", low: "低" };
 const fields = {
   samples: "采样数", p99_ns: "P99", queue_p99_ns: "排队 P99", mean_ns: "平均时延",
   over_threshold_samples: "超阈值样本", threshold_ns: "阈值", top_pid: "主要进程 PID",
   rate_per_sec: "调用频率", faults_per_sec: "每秒缺页", fault_rate_per_sec: "每秒缺页",
   device: "设备", cpu_percent: "单核占用", oom_scope: "OOM 范围", victim_pid: "受害 PID",
-  waiters: "等待者", uaddr: "锁地址",
+  waiters: "等待者", uaddr: "锁地址", daddr: "目的地址", dport: "目的端口",
+  request_count: "请求数", op: "操作类型", latency_avg_ns: "平均延迟", latency_ns_total: "累计延迟", sustained_windows: "连续窗口数",
 };
 const byId = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
@@ -101,12 +105,12 @@ function initControls() {
 }
 
 function isActive() {
-  return ["running", "stopping"].includes(state.status);
+  return ["running", "stopping", "analyzing"].includes(state.status);
 }
 
 function render() {
   byId("page-title").textContent = scope === "all" ? "系统诊断总览" : sceneInfo[scope].name;
-  byId("page-caption").textContent = scope === "all" ? "查看五个核心场景的异常、指标与根因证据" : sceneInfo[scope].caption;
+  byId("page-caption").textContent = scope === "all" ? "查看六个核心场景的异常、指标与根因证据" : sceneInfo[scope].caption;
   for (const button of byId("scene-nav").children) {
     if (button.dataset.scene === scope) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -141,6 +145,7 @@ function render() {
   byId("capture-scene").disabled = isActive();
   byId("capture-duration").disabled = isActive();
   byId("export").hidden = !state.download_ready;
+  byId("export-report").hidden = !state.report_ready;
   const error = actionError || state.error;
   byId("error").textContent = error || "";
   byId("error").hidden = !error;
@@ -155,6 +160,8 @@ function renderChart() {
     ["service", "下发到完成", "#287653"],
     ["queue", "入队到下发", "#bd5e36"],
     ["aio", "AIO 取回等待", "#435fb7"],
+  ] : chartScene === "net" ? [
+    ["udp", "UDP 查询", "#435fb7"], ["tcp", "TCP 建连", "#287653"],
   ] : [["primary", config.label, "#287653"]];
   const series = definitions.filter(([key]) => data.some((item) => Number.isFinite(item[key])));
   byId("chart-note").textContent = config.label + " · " + config.unit + " · 窗口内最大值";
@@ -211,10 +218,10 @@ function renderChart() {
   }
   ctx.fillStyle = "#587166";
   ctx.textAlign = "left";
-  ctx.fillText(clock(data[0].time), plot.left, height - 5);
+  ctx.fillText(data[0].label || clock(data[0].time), plot.left, height - 5);
   if (data.length > 1) {
     ctx.textAlign = "right";
-    ctx.fillText(clock(data[data.length - 1].time), plot.right, height - 5);
+    ctx.fillText(data[data.length - 1].label || clock(data[data.length - 1].time), plot.right, height - 5);
   }
   const description = series.map(([key, name]) => {
     const last = data.filter((row) => Number.isFinite(row[key])).at(-1);
@@ -239,12 +246,12 @@ function renderIncidents(totalAlerts) {
       item.dataset.id = id;
       item.setAttribute("aria-pressed", String(id === selectedId));
       item.append(el("strong", types[row.type] || row.type), el("small", sceneInfo[row.scene].name + " · " + (row.comm || "—") + " / PID " + (row.pid ?? "—")),
-        el("time", clock(row.window?.end)));
+        el("time", row.window?.end ? clock(row.window.end) : "—"));
       item.addEventListener("click", () => { selectedId = id; renderIncidents(totalAlerts); });
       return item;
     }));
     if (!entries.length) {
-      const hint = isActive() ? "采集中，当前未触发告警。" : "当前范围内没有告警。";
+      const hint = isActive() ? "采集指标实时更新，结束后生成诊断报告。" : "当前范围内没有告警。";
       list.append(el("p", hint, "event-empty"));
     }
     list.scrollTop = scroll;
@@ -272,27 +279,33 @@ function renderDetail(incident) {
     target.append(el("p", "选中告警后查看诊断理由、关联对象和原始证据。", "event-empty"));
     return;
   }
-  const { row, finding } = incident;
-  const status = finding ? findingStatus[finding.status] : "规则诊断";
-  const label = el("p", (finding?.root_cause_code || row.type) + " · " + status, "tag");
-  label.dataset.warning = String(finding?.status === "insufficient_data");
+  const { row, source } = incident;
+  const tags = [row.type, source === "recorded" ? "原记录告警" : "新版规则报告"];
+  if (severities[row.severity]) tags.push("严重度 " + severities[row.severity]);
+  if (typeof row.confidence === "number") tags.push("规则置信分 " + number.format(row.confidence));
+  if (row.data_quality?.complete === false) tags.push("采集证据不完整");
+  const label = el("p", tags.join(" · "), "tag");
+  label.dataset.warning = String(row.data_quality?.complete === false);
   target.append(el("h3", types[row.type] || row.type), label);
-  target.append(el("p", asText(finding?.explanation || row.suspected_root_cause), "detail-reason"));
+  target.append(el("p", asText(row.suspected_root_cause), "detail-reason"));
   appendList(target, "诊断证据", row.evidence_chain);
   const measurements = Object.entries(row.key_metrics).filter(([, value]) => value === null || typeof value !== "object");
   if (measurements.length) {
     const list = el("dl", undefined, "metric-list");
     for (const [key, value] of measurements) {
-      const duration = typeof value === "number" && key.endsWith("_ns");
-      list.append(el("dt", fields[key] || key), el("dd", duration ? number.format(value / 1e6) + " ms" : asText(value)));
+      const duration = typeof value === "number" && (key.endsWith("_ns") || key.includes("_ns_")) && !key.endsWith("ts_ns");
+      const display = row.scene === "net" && key === "op" ? ({0:"TCP 建连",1:"UDP 查询"})[value] || asText(value)
+        : duration ? number.format(value / 1e6) + " ms" : asText(value);
+      list.append(el("dt", fields[key] || key), el("dd", display));
     }
     target.append(el("h4", "关键指标"), list);
   }
   appendList(target, "排查建议", row.recommendation);
-  appendList(target, "还需核实", finding?.missing_evidence);
+  appendList(target, "已排除的原因", row.excluded_causes);
+  appendList(target, "还需核实", row.missing_evidence);
   const raw = el("details");
   raw.append(el("summary", "查看关联对象和结构化证据"),
-    el("pre", JSON.stringify({ 关联对象: row.related_objects, 告警: row, 配对证据: finding?.evidence }, null, 2)));
+    el("pre", JSON.stringify({ 关联对象: row.related_objects, 告警: row }, null, 2)));
   target.append(raw);
 }
 
@@ -346,8 +359,8 @@ byId("replay").addEventListener("click", () => byId("replay-file").click());
 byId("replay-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
   if (file) {
-    if (file.size > 8 * 1024 * 1024) {
-      actionError = "记录超过 8 MiB，请按采集范围拆分后导入。";
+    if (file.size > 256 * 1024 * 1024) {
+      actionError = "记录超过 256 MiB，请按采集范围拆分后导入。";
       render();
     } else {
       selectScope("all");

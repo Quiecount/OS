@@ -21,7 +21,7 @@ fi
 sudo dnf "${repo_options[@]}" install -y gcc clang llvm make bpftool libbpf-devel \
                     elfutils-libelf-devel pkgconf python3 stress-ng fio sysstat git
 
-echo "[2/3] 编译五场景采集器…"
+echo "[2/3] 编译六场景采集器及注入工具…"
 make
 
 echo "[3/3] 完成。快速自检：sudo ./build/cpu_hog --duration 3 --pretty"

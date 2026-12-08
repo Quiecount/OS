@@ -1,12 +1,38 @@
 // SPDX-License-Identifier: GPL-2.0
+// 场景4：内存压力探针（用户态缺页 + 大块 mmap + OOM victim）
+// 移植自 dev/yu 617582c（2026-12-06 合入 main，include 由 stage2.h 对齐为 events.h；逻辑零改动）
+//
+// 数据流（契约 v1.6）：缺页/大块 mmap 走 counts map 累计（PERCPU_HASH，按进程实例），
+//   加载器每窗口差分输出 mem_metric 行；仅 OOM victim 走 ringbuf 事件行。
+//   - tp/exceptions/page_fault_user：按进程实例（pid + leader start_boottime 防复用）累计缺页
+//   - tp/syscalls/sys_enter_mmap / sys_exit_mmap：≥1MiB 大块申请按 TID 配对（字节数/失败单独统计）
+//   - tp_btf/mark_victim：OOM victim 事件（ringbuf）；fentry/fexit out_of_memory 提供
+//     cgroup/global 范围上下文（BTF 不可用时自动降级为 scope=unknown，不伪造）
+// 全量上报（无阈值过滤）：判定逻辑在 Python 引擎层（规则外置），探针只做采集
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_tracing.h>
-#include "stage2.h"
+#include "events.h"
 char LICENSE[] SEC("license") = "GPL";
 const volatile __u32 target_pid, ignored_pid;
 __u64 tracking_failures, ringbuf_dropped;
+
+// map 布局（原 stage2.h 内联；key 显式 pad 成员恒置 0，防 hash padding 陷阱）
+#define P2_ROWS 4096
+struct p2_process {
+    unsigned long long start_ns;
+    unsigned int pid, pad;
+};
+struct p2_mem_stats {
+    struct ev_common c;
+    unsigned long long faults, mmap_calls, mmap_bytes, mmap_failures, addr;
+};
+struct p2_mmap {
+    struct p2_process process;
+    unsigned long long length;
+};
+
 struct {
     __uint(type, BPF_MAP_TYPE_PERCPU_HASH); __uint(max_entries, P2_ROWS);
     __type(key, struct p2_process); __type(value, struct p2_mem_stats);
@@ -102,9 +128,15 @@ int mmap_exit(struct trace_event_raw_sys_exit *ctx)
     return 0;
 }
 
+// 2026-12-06 移植修正（本机内核 6.6.0-145 实测）：mark_victim 的 TP_PROTO 是
+// (struct task_struct *task)，tp_btf 不做参数类型核对——原实现按 int pid 绑定
+// 读到的是指针低 32 位（dmesg 真实 victim=21998 vs 探针报 25107136）。
+// 改为绑定 task_struct 后 BPF_CORE_READ(task, pid)；fentry/fexit oom 上下文
+// 有 BTF 类型核对不受此坑影响（scope=cgroup 实测正常）。
 SEC("tp_btf/mark_victim")
-int BPF_PROG(oom, int pid)
+int BPF_PROG(oom, struct task_struct *task)
 {
+    int pid = BPF_CORE_READ(task, pid);
     if (target_pid && (__u32)pid != target_pid) return 0;
     struct ev_mem *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
     if (!e) {

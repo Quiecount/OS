@@ -1,6 +1,7 @@
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include "osmedic.h"
+#include "extended_rules.h"
 
 char LICENSE[] SEC("license") = "GPL";
 const volatile unsigned int ignored_pid = 0;
@@ -107,10 +108,13 @@ int trace_sys_exit(struct bpf_raw_tracepoint_args *ctx)
         stats->calls++;
         stats->total_ns += elapsed;
         stats->buckets[slot]++;
+        if (syscall_user_error((long)ctx->args[1])) stats->errors++;
     } else {
         __sync_fetch_and_add(&stats->calls, 1);
         __sync_fetch_and_add(&stats->total_ns, elapsed);
         __sync_fetch_and_add(&stats->buckets[slot], 1);
+        if (syscall_user_error((long)ctx->args[1]))
+            __sync_fetch_and_add(&stats->errors, 1);
     }
     return 0;
 }

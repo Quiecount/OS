@@ -1,0 +1,395 @@
+"""Capture six collector streams and pass each to the upstream report CLI."""
+from collections import Counter
+from contextlib import ExitStack
+from datetime import datetime, timezone
+import json
+import math
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from threading import Event, Lock, Thread
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "output" / "dashboard"
+LOADERS = {
+    "syscall": "syscall_hotspot",
+    "cpu": "cpu_hog",
+    "io": "io_latency",
+    "mem": "mem_pressure",
+    "lock": "lock_contention",
+    "net": "net_latency",
+}
+LEGACY_METRICS = {"io_metric", "aio_reap_metric", "lock_metric"}
+ALERT_FIELDS = ("type", "key_metrics", "related_objects", "suspected_root_cause", "evidence_chain", "recommendation")
+GRAPH_FIELDS = {
+    "syscall_metric": {"primary": "rate_per_sec"},
+    "scheduler_metric": {"primary": "runq_p99_upper_us"},
+    "mem_metric": {"primary": "faults_per_sec"},
+    "lock_metric": {"primary": "p99_ns"},
+    "io_metric": {"service": "p99_ns", "queue": "queue_p99_ns"},
+    "aio_reap_metric": {"aio": "p99_ns"},
+}
+HEALTH_FIELDS = ("tracking_failures", "ringbuf_dropped", "aggregation_dropped",
+                 "aio_unmatched", "aio_unreadable", "aio_oversize_batches")
+MAX_RECORD = 256 * 1024
+GRAPH_WINDOWS = 40
+VISIBLE_ALERTS = 60
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def finite_float(value):
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("数值须为有限值")
+    return result
+
+
+def parse_row(line):
+    row = json.loads(line, parse_float=finite_float, parse_constant=finite_float)
+    if not isinstance(row, dict) or not isinstance(row.get("scene"), str):
+        raise ValueError("每行须为含 scene 的 JSON 对象")
+    if "ts_ns" in row and (type(row["ts_ns"]) is not int or not 0 <= row["ts_ns"] <= 2**63 - 1):
+        raise ValueError("事件时间戳无效")
+    if "event" in row and not isinstance(row["event"], str):
+        raise ValueError("事件类型无效")
+    if "window" in row and not isinstance(row["window"], dict):
+        raise ValueError("窗口格式无效")
+    if row.get("event") == "diagnosis" and (
+        not isinstance(row.get("related_objects"), list) or not isinstance(row.get("key_metrics"), dict)
+    ):
+        raise ValueError("诊断对象或关键指标字段无效")
+    return row
+
+
+def stream_scene(row):
+    return "lock" if row["scene"] == "lock_stack" else row["scene"]
+
+
+def graph_fields(row):
+    if row.get("event") in GRAPH_FIELDS:
+        return GRAPH_FIELDS[row["event"]]
+    if row["scene"] == "io" and "delta_ns" in row:
+        return {"aio": "delta_ns"} if row.get("operation") == 2 else {
+            "service": "delta_ns", **({"queue": "queue_ns"} if row.get("queue_ns") else {}),
+        }
+    if row["scene"] == "net" and "duration_ns" in row:
+        return {"tcp" if row.get("op") == 0 else "udp": "duration_ns"}
+    if row["scene"] == "lock" and "duration_ns" in row:
+        return {"primary": "duration_ns"}
+    return {}
+
+
+class Session:
+    def __init__(self, folder, mode, scene, baseline):
+        self.folder = folder
+        self.mode = mode
+        self.scene = scene
+        self.baseline = baseline
+        self.started_at = timestamp()
+        self.finished_at = None
+        self.status = "running"
+        self.error = None
+        self.stop_requested = Event()
+        self.lock = Lock()
+        self.counts = Counter()
+        self.alert_counts = Counter()
+        self.incomplete = set()
+        self.read_errors = 0
+        self.windows = {key: {} for key in LOADERS}
+        self.first_tick = {}
+        self.legacy = set()
+        self.native = set()
+        self.embedded = {key: [] for key in LOADERS}
+        self.incidents = []
+        self.problems = {}
+
+    @property
+    def events_path(self):
+        return self.folder / "events.jsonl"
+
+    @property
+    def report_path(self):
+        return self.folder / "report.json"
+
+    def scene_path(self, scene):
+        return self.folder / (scene + ".jsonl")
+
+    def add(self, row):
+        scene = stream_scene(row)
+        if scene not in LOADERS:
+            return
+        if row["scene"] == "lock_stack":
+            return
+        if row.get("type") == "health" or row.get("event") == "telemetry":
+            if row.get("window_incomplete") or any(row.get(key) for key in HEALTH_FIELDS):
+                self.incomplete.add(scene)
+            return
+        self.counts[scene] += 1
+        if row.get("window_incomplete"):
+            self.incomplete.add(scene)
+        if row.get("event") in LEGACY_METRICS:
+            self.legacy.add(scene)
+        if (scene == "io" and "delta_ns" in row) or (scene in {"net", "lock"} and "duration_ns" in row):
+            self.native.add(scene)
+        if (self.mode == "replay" and row.get("event") == "diagnosis"
+                and all(field in row for field in ALERT_FIELDS)):
+            self.embedded[scene].append(row)
+        self.add_metric(scene, row)
+
+    def add_metric(self, scene, row):
+        fields = graph_fields(row)
+        if not fields or row.get("window_incomplete"):
+            return
+        end = row.get("window", {}).get("end")
+        tick = row.get("ts_ns")
+        if isinstance(end, str):
+            key = (0, end)
+        elif tick is not None:
+            second = tick // 1_000_000_000
+            self.first_tick[scene] = min(second, self.first_tick.get(scene, second))
+            key = (1, second)
+        else:
+            return
+        series = self.windows[scene]
+        point = series.setdefault(key, {})
+        for name, field in fields.items():
+            value = row.get(field)
+            if type(value) in (int, float) and 0 <= value <= 1e30:
+                point[name] = max(value, point.get(name, 0))
+        if len(series) > GRAPH_WINDOWS:
+            del series[min(series)]
+
+    def snapshot(self):
+        with self.lock:
+            scenes = {}
+            for scene, windows in self.windows.items():
+                timeline = []
+                for (kind, value), point in sorted(windows.items()):
+                    if kind == 0:
+                        timeline.append({"time": value, **point})
+                    else:
+                        relative = value - self.first_tick[scene]
+                        timeline.append({"label": f"+{relative}s", **point})
+                scenes[scene] = {"events": self.counts[scene], "alerts": self.alert_counts[scene],
+                                 "incomplete": scene in self.incomplete, "timeline": timeline}
+            return {
+                "status": self.status, "mode": self.mode, "scene": self.scene,
+                "started_at": self.started_at, "finished_at": self.finished_at, "error": self.error,
+                "events": sum(self.counts.values()), "read_errors": self.read_errors,
+                "baseline_active": self.baseline is not None, "session": self.folder.name,
+                "download_ready": self.status in {"complete", "failed"} and self.events_path.is_file(),
+                "report_ready": self.status in {"complete", "failed"} and self.report_path.is_file(),
+                "scenes": scenes, "incidents": self.incidents,
+            }
+
+    def build_reports(self):
+        reports = {}
+        errors = {}
+        incidents = []
+        counts = Counter()
+        suspect = set()
+        legacy_replay = self.mode == "replay" and bool(self.legacy) and not self.native
+        for scene in LOADERS:
+            source = self.scene_path(scene)
+            if not source.is_file() or not source.stat().st_size:
+                continue
+            if legacy_replay or (self.mode == "replay" and scene in self.legacy - self.native):
+                report = {"anomalies": self.embedded[scene], "source": "recorded"}
+            else:
+                command = [sys.executable, str(ROOT / "analysis" / "report.py"), "--input", str(source), "--no-llm"]
+                if self.baseline:
+                    command.extend(("--baseline", str(self.baseline)))
+                try:
+                    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=50, check=True)
+                    report = json.loads(result.stdout)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    errors[scene] = (getattr(error, "stderr", None) or str(error))[-600:]
+                    continue
+                report["source"] = "engine"
+            reports[scene] = report
+            counts[scene] = len(report["anomalies"])
+            for index, anomaly in enumerate(report["anomalies"][-VISIBLE_ALERTS:]):
+                quality = anomaly.get("data_quality") or {}
+                if quality.get("complete") is False:
+                    suspect.add(scene)
+                process = next((obj for obj in anomaly.get("related_objects", [])
+                                if isinstance(obj, dict) and obj.get("kind") == "process"), {})
+                row = {**anomaly, "scene": scene, "pid": anomaly.get("pid", process.get("pid")),
+                       "comm": anomaly.get("comm", process.get("comm", ""))}
+                if self.mode == "live":
+                    row.setdefault("window", report.get("window", {}))
+                incidents.append({"id": f"{scene}-{index}", "row": row, "source": report["source"]})
+        self.report_path.write_text(json.dumps({
+            "tool": "osmedic", "capture": {"mode": self.mode, "scene": self.scene},
+            "reports": reports, "errors": errors,
+        }, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        with self.lock:
+            self.alert_counts = counts
+            self.incomplete.update(suspect)
+            self.incidents = incidents
+        return errors
+
+
+class Dashboard:
+    def __init__(self, baseline):
+        self.baseline = baseline
+        self.lock = Lock()
+        self.session = None
+
+    def folder(self):
+        OUTPUT.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix="session-", dir=OUTPUT))
+
+    def require_idle(self):
+        if self.session and self.session.status in {"running", "stopping", "analyzing"}:
+            raise RuntimeError("请先结束正在进行的采集与分析")
+
+    def start(self, scene, duration):
+        selected = list(LOADERS) if scene == "all" else [scene]
+        missing = [LOADERS[key] for key in selected if not (ROOT / "build" / LOADERS[key]).is_file()]
+        if missing:
+            raise ValueError("采集器尚未编译。请在虚拟机仓库执行 make")
+        with self.lock:
+            self.require_idle()
+            session = Session(self.folder(), "live", scene, self.baseline)
+            self.session = session
+            Thread(target=self.capture, args=(session, selected, duration), daemon=True).start()
+
+    def collect(self, session, scene, duration):
+        loader = ROOT / "build" / LOADERS[scene]
+        command = ["stdbuf", "-oL", str(loader), "--duration", str(duration)]
+        log = session.folder / (scene + ".log")
+        try:
+            with log.open("wb") as stderr, session.scene_path(scene).open("wb") as stream:
+                with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=stderr) as child:
+                    done = Event()
+                    monitor = Thread(target=watch_stop, args=(child, session.stop_requested, done), daemon=True)
+                    monitor.start()
+                    try:
+                        for line in child.stdout:
+                            try:
+                                row = parse_row(line)
+                            except (ValueError, RecursionError, OverflowError):
+                                with session.lock:
+                                    session.read_errors += 1
+                                continue
+                            stream.write(line.rstrip(b"\r\n") + b"\n")
+                            with session.lock:
+                                session.add(row)
+                        code = child.wait()
+                    finally:
+                        done.set()
+                    if code:
+                        raise OSError(log.read_text(encoding="utf-8", errors="replace")[-650:] or f"退出码 {code}")
+        except (OSError, ValueError) as error:
+            with session.lock:
+                session.problems[scene] = str(error)
+                session.incomplete.add(scene)
+
+    def capture(self, session, scenes, duration):
+        workers = [Thread(target=self.collect, args=(session, scene, duration), daemon=True) for scene in scenes]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        with session.lock:
+            session.status = "analyzing"
+        try:
+            with session.events_path.open("wb") as output:
+                for scene in scenes:
+                    source = session.scene_path(scene)
+                    if source.is_file():
+                        with source.open("rb") as stream:
+                            shutil.copyfileobj(stream, output)
+            problems = {**session.problems, **session.build_reports()}
+            error = "\n".join(f"{scene} · {reason.strip()}" for scene, reason in problems.items())
+        except (ValueError, OSError) as failure:
+            error = str(failure)
+        with session.lock:
+            session.status = "failed" if error else "complete"
+            session.error = error or None
+            session.finished_at = timestamp()
+
+    def stop(self):
+        with self.lock:
+            if self.session:
+                with self.session.lock:
+                    if self.session.status == "running":
+                        self.session.status = "stopping"
+                        self.session.stop_requested.set()
+
+    def replay(self, source, length):
+        with self.lock:
+            self.require_idle()
+            session = Session(self.folder(), "replay", "all", self.baseline)
+            try:
+                with ExitStack() as context:
+                    output = context.enter_context(session.events_path.open("wb"))
+                    targets = {}
+                    number = 0
+                    while length:
+                        line = source.readline(min(length, MAX_RECORD + 1))
+                        if not line or len(line) > MAX_RECORD:
+                            raise ValueError("请求内容不完整或单条记录过长")
+                        length -= len(line)
+                        number += 1
+                        if not line.strip():
+                            continue
+                        try:
+                            row = parse_row(line)
+                            json.dumps(row, ensure_ascii=False).encode("utf-8")
+                        except (ValueError, RecursionError, OverflowError) as error:
+                            raise ValueError(f"第 {number} 行无效。{error}") from error
+                        scene = stream_scene(row)
+                        if scene not in LOADERS:
+                            continue
+                        if scene not in targets:
+                            targets[scene] = context.enter_context(session.scene_path(scene).open("wb"))
+                        record = line.rstrip(b"\r\n") + b"\n"
+                        targets[scene].write(record)
+                        output.write(record)
+                        session.add(row)
+                if not targets:
+                    raise ValueError("记录中没有六个场景的数据")
+                if session.build_reports():
+                    raise ValueError("规则引擎无法解析该文件。检查 JSONL 契约和事件字段")
+                session.status = "complete"
+                session.finished_at = timestamp()
+            except (OSError, ValueError):
+                shutil.rmtree(session.folder)
+                raise
+            self.session = session
+
+    def snapshot(self):
+        with self.lock:
+            session = self.session
+        return session.snapshot() if session else {"status": "idle", "scenes": {}, "incidents": [], "events": 0}
+
+    def download(self, kind):
+        with self.lock:
+            session = self.session
+            if session and session.status in {"complete", "failed"}:
+                path = session.report_path if kind == "report" else session.events_path
+                if path.is_file():
+                    return path
+        return None
+
+
+def watch_stop(process, stop, done):
+    while not done.wait(.15):
+        if not stop.is_set() or process.poll() is not None:
+            continue
+        try:
+            process.send_signal(signal.SIGINT)
+            process.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        return

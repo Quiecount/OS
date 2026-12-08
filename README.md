@@ -18,94 +18,80 @@
 
 ---
 
-
 ## 系统做什么
 
-osmedic 在 openEuler 上观测系统调用热点、CPU 和调度延迟、块设备 I/O 延迟、
-内存压力与 OOM、futex 锁竞争。报告列出关联对象、指标、疑似根因和证据。
+osmedic 在 openEuler 监测系统调用、CPU 与调度、I/O、内存与 OOM、futex 锁竞争和网络服务延迟。报告展示关联对象、指标、疑似根因和证据。
 
 ```text
-eBPF 探针采数据 → C 加载器按窗口汇总并判定规则 → JSONL → Python 汇总诊断报告
+eBPF 探针 → C 加载器输出 JSONL → Python 规则引擎 → 网页面板和诊断报告
 ```
-
-阶段 2 的五场景功能回归已在 openEuler 24.03 LTS / 6.6 / x86_64 完成。
-阶段 3 提供统一监控、正常负载基线与离线报告，细化 I/O 延迟时段和 OOM 范围。
-
-[阶段成果总结](docs/成果总结.md)汇总场景三、四的实机准确性、性能开销和逐轮证据。
 
 ## 安装、运行与验收
 
-在 openEuler 虚拟机的仓库根目录执行：
+在 openEuler 虚拟机的仓库根目录执行。
 
 ```bash
-bash deploy.sh                  # 首次安装依赖和构建，已有依赖时直接 make
-make check                      # 五场景构建与用户态单元测试
-sudo bash test.sh               # 五场景注入与自动判定
+bash deploy.sh                  # 首次安装依赖并构建
+make check                      # 六场景构建和用户态单元检查
 ```
 
-在同一台机器上保持已知正常的负载，先采集 10 分钟。之后可复用基线监控待诊断负载。
+使用命令行查看已有事件的规则诊断。
 
 ```bash
-sudo ./osmedic monitor --duration 600 --output normal.jsonl
-sudo ./osmedic baseline --input normal.jsonl --output baseline.json
-sudo ./osmedic monitor --duration 60 --baseline baseline.json --output events.jsonl
-sudo ./osmedic report --input events.jsonl --output diagnosis.json
+python3 analysis/report.py --input events.jsonl --no-llm
 ```
 
-`monitor` 默认采集全部五个场景，使用 `--scene io` 或 `--scene mem` 可单独采集。默认窗口为 1 秒，复用基线时窗口长度须一致。
-省略 `--duration` 可持续采集，按 Ctrl+C 结束。省略 `--output` 可实时看到 JSONL，指定文件时在正常退出后发布。
-基线按指标统计正常窗口的 P95，从启动日志可看到覆盖的指标。有效窗口不足的指标沿用采集器默认阈值。
+## 六场景网页诊断
 
-需要手动演示 I/O 规则时，可直接启动原采集器：
-
-```bash
-sudo ./build/io_latency --duration 20 --baseline-p99-us 125 --histogram > /tmp/osmedic-io.jsonl
-```
-
-在另一个终端运行下面的注入命令。采集结束后生成报告：
-
-```bash
-bash faults/03_io.sh 5
-./osmedic report --input /tmp/osmedic-io.jsonl
-```
-
-演示值 `125 μs` 用于观察规则通路。判断日常负载时，需在同一台机器上采集正常基线。
-JSONL 中 `io_metric` 是测量值，`diagnosis` 是规则命中的诊断，`telemetry` 是采集健康状态。
-需要终端表格时使用 `--pretty`。各场景命令、输出字段和告警条件见下方链接。
-
-## 网页诊断面板
-
-在 openEuler 的仓库根目录构建采集器并启动面板。实机采集需要 eBPF 权限。
+面板在 openEuler 仓库根目录运行，需要本机可用的 eBPF 权限。
 
 ~~~bash
 make
 sudo python3 -m dashboard --port 8765
 ~~~
 
-在 Windows 的 VS Code Remote-SSH 窗口中打开「端口」→「转发端口」，输入 `8765`，
-再用浏览器打开转发后的本机地址。也可以从 Windows 终端建立 SSH 转发。
+Windows 的 VS Code Remote-SSH 窗口中打开「端口」→「转发端口」并输入 `8765`。
+也可以在 Windows 终端单独建立 SSH 转发。
 
 ~~~powershell
 ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 openEuler
 ~~~
 
-打开 `http://127.0.0.1:8765` 后，可以选择单场景或五场景采集、查看趋势和告警证据、导入已有 JSONL 或下载采集记录。
-服务监听虚拟机回环地址。指定 `--baseline baseline.json` 可复用已有正常负载基线。
-记录保存在 `output/dashboard/` 下，每次采集或回放有独立目录。
+打开 `http://127.0.0.1:8765/`。采集期间查看指标趋势，采集结束后按场景查看规则告警、根因证据和建议。
+网络页可查看 UDP 查询响应和 TCP 建连耗时。诊断使用本地 `analysis/report.py` 的规则输出。
+面板支持导入最多 256 MiB 的 JSONL，以及下载采集记录和 JSON 诊断报告。
+用 `--baseline <文件>` 可指定新版 `analysis/baseline.py` 生成的基线。
+日志与报告保存在 `output/dashboard/` 下的会话目录。
+
+### 2026-12-08 虚拟机实测
+
+在 openEuler 24.03 x86_64（内核 `6.6.0-28.0.0.34.oe2403.x86_64`）采集 **683,353 条事件**，
+经新版规则引擎回放生成 **19 条告警**。Windows 浏览器通过 SSH 转发验证启动、停止、场景切换和报告下载。
+
+| 场景 | 事件数 | 告警数 | 代表性发现 |
+|---|---:|---:|---|
+| 系统调用 | 2,024 | 7 | syscall 262 峰值约 413,080 次/秒 |
+| CPU 与调度 | 2,135 | 6 | 持续单核占用和调度延迟 |
+| I/O | 640,830 | 1 | 原生 AIO 完成后等待应用取回，平均 0.282 ms，关联 299,317 次 |
+| 内存与 OOM | 2,141 | 1 | 内存负载触发缺页，峰值约 16,367 次/秒 |
+| 锁竞争 | 35,030 | 3 | 同一把锁有 8 个等待线程，累计等待约 188.3 秒 |
+| 网络 | 1,193 | 1 | 环回 UDP 查询平均 401.85 ms，关联 641 次，持续 4 个规则窗口 |
+
+I/O 使用专用临时文件运行 fio（4 KiB 随机直写、深度 64、限速 10,000 IOPS）。网络负载用 8 个并发客户端访问环回 UDP 服务，服务端每次请求注入 50 ms 处理延迟，观测值包含排队。此次内存注入覆盖缺页压力，六场景告警数用于验证面板链路。锁加载器退出状态修复后另行通过实时停止采集复验。
+
+[六场景完整诊断报告](docs/evidence/six-scene-dashboard-2026-12-08.json)
 
 ## 从哪里读代码
 
-| 路径 | 要解决的问题 |
+| 路径 | 内容 |
 |---|---|
-| `src/probes/` | 内核发生了什么，如何记录和配对事件 |
-| `src/loader/` | 怎么把事件变成窗口指标，何时产生诊断 |
-| `analysis/diagnostic_engine.py` | 怎么启动各场景、保存和复用基线、生成报告 |
-| `analysis/collector.py`、`analysis/io_memory_rca.py` | 怎么汇总诊断、关联 I/O 与内存证据 |
-| `faults/`、`tests/` | 怎么制造可控负载和核对观测结果 |
+| `src/probes/`、`src/loader/` | eBPF 事件、采集参数和 JSONL 输出 |
+| `analysis/windowing.py`、`analysis/engine.py`、`analysis/rules/` | 窗口聚合、规则判定与外置阈值 |
+| `analysis/report.py`、`analysis/baseline.py` | 结构化报告与正常基线 |
+| `dashboard/capture.py`、`dashboard/static/` | 采集与回放、趋势和根因详情 |
 
-- [五场景代码导读](docs/系统设计_五场景总体框架.md)、[参数与验收证据](docs/阶段2_五场景实现与验收.md)、[接口契约](docs/接口契约.md)
-- [环境搭建](docs/团队开发环境搭建指南.md)、[开发计划](docs/开发计划_eBPF异常观测与根因定位工具.md)
-- [性能评测](docs/性能评测.md)、[阶段 1 学习与验收](docs/阶段1验收与独立复现指南.md)、[AI 工具使用说明](docs/AI工具使用说明.md)
+- [接口契约](docs/接口契约.md) · [规则引擎](docs/开发指南_阶段3_规则诊断引擎.md) · [网络场景](docs/开发指南_场景6_网络服务延迟.md)
+- [阶段成果总结](docs/成果总结.md) · [历史五场景版本和复现实验命令](https://github.com/Quiecount/OS/tree/3caba1d59ab6bbfa6c9cd147bbcf00bf41ca7914)
 
 ## 演示视频
 

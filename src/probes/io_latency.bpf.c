@@ -1,12 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0
+// 场景3：I/O 延迟探针（块层配对 + native AIO 取回等待）
+// 移植自 dev/yu 1648542（2026-12-04 合入 main，include 由 stage2.h 对齐为 events.h；逻辑零改动）
+//
+// 块层四程序（tp_btf）：
+//   block_rq_insert  → 记入队时刻（LRU：请求指针可能复用，以 start_time_ns 防配错）
+//   block_rq_issue   → 记下发时刻 + 设备/字节/队列深度，入 starts 表
+//   block_rq_complete → 取差值 delta_ns（部分完成不提前结束计时）→ ringbuf
+//   block_rq_requeue  → 清理（设备深度--）
+// AIO 两程序（fentry/fexit，BTF 可用时自动挂载）：
+//   aio_complete         → 内核 AIO 完成时刻入 aio_completed 表（key=上下文+请求标识）
+//   aio_read_events_ring → 应用 io_getevents 取回时 bpf_loop 配对，输出"完成→取回"等待
+// 全量上报（无阈值过滤）：判定逻辑在 Python 引擎层（规则外置），探针只做采集
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_tracing.h>
-#include "stage2.h"
+#include "events.h"
 char LICENSE[] SEC("license") = "GPL";
 const volatile __u32 target_pid;
 __u64 tracking_failures, ringbuf_dropped, partial_completions, requeues, active_requests;
+__u64 aio_unmatched, aio_unreadable, aio_oversize_batches;
 struct pending_io { struct ev_io e; __u64 started_ns; };
 struct device_key { __u32 major, minor; };
 struct queued_io { __u64 inserted_ns, request_start_ns; };
@@ -136,8 +149,6 @@ struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH); __uint(max_entries, 32768);
     __type(key, struct aio_event_key); __type(value, __u64);
 } aio_completed SEC(".maps");
-
-__u64 aio_unmatched, aio_unreadable, aio_oversize_batches;
 
 SEC("fentry/aio_complete")
 int BPF_PROG(record_aio_complete, struct aio_kiocb *req)

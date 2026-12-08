@@ -20,7 +20,7 @@
     </aside>
     <main>
       <header class="page-header">
-        <div><h1 id="page-title">系统诊断总览</h1><p id="page-caption">查看五个核心场景的异常、指标与根因证据</p></div>
+        <div><h1 id="page-title">系统诊断总览</h1><p id="page-caption">查看六个核心场景的异常、指标与根因证据</p></div>
         <div class="connection" id="connection"><span class="small-dot"></span><span id="connection-text">正在连接</span></div>
       </header>
       <section class="capture" aria-labelledby="capture-title">
@@ -31,7 +31,7 @@
         <div class="capture-actions">
           <label><span>场景</span><select id="capture-scene" aria-label="采集场景"></select></label>
           <label><span>时长</span><select id="capture-duration" aria-label="采集时长">
-            <option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option>
+            <option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="45">45 秒</option><option value="60">60 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option>
           </select></label>
           <button type="button" class="primary" id="start">开始采集</button>
           <button type="button" class="secondary" id="stop" disabled>停止采集</button>
@@ -43,6 +43,7 @@
           <button class="text-action" id="replay" type="button">导入 JSONL</button>
           <input type="file" id="replay-file" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
           <a class="text-action" id="export" href="/api/export" download hidden>下载记录</a>
+          <a class="text-action" id="export-report" href="/api/report" download hidden>下载诊断报告</a>
         </div>
       </div>
       <p class="error" id="error" role="alert" hidden></p>

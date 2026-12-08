@@ -3,14 +3,11 @@
 
 #include <errno.h>
 #include <signal.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "latency_hist.h"
-#include "../loader/json_output.h"
 
 static volatile sig_atomic_t monitor_stop;
 
@@ -39,28 +36,23 @@ static void monitor_timestamp(char *out, size_t size)
     snprintf(out, size, "%s.%03ldZ", base, ts.tv_nsec / 1000000);
 }
 
-static inline int monitor_parse_uint(const char *text, unsigned int *number,
-                                     unsigned int max, bool allow_zero)
+static void monitor_json_string(FILE *out, const char *s)
 {
-    char *end;
-    if (text[0] < '0' || text[0] > '9')
-        return -1;
-
-    errno = 0;
-    unsigned long value = strtoul(text, &end, 10);
-    if (errno || *end || value > max || (!value && !allow_zero))
-        return -1;
-
-    *number = (unsigned int)value;
-    return 0;
+    fputc('"', out);
+    for (const unsigned char *p = (const unsigned char *)s; *p; ++p) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', out);
+            fputc(*p, out);
+        } else if (*p < 0x20) {
+            fprintf(out, "\\u%04x", *p);
+        } else {
+            fputc(*p, out);
+        }
+    }
+    fputc('"', out);
 }
 
-static inline void monitor_json_string(FILE *out, const char *s)
-{
-    write_json_string(out, s, strlen(s));
-}
-
-static inline void monitor_wait_until(uint64_t deadline_ns)
+static void monitor_wait_until(uint64_t deadline_ns)
 {
     while (!monitor_stop) {
         uint64_t now = monitor_now_ns(CLOCK_MONOTONIC);

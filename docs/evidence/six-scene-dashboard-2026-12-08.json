@@ -1,0 +1,1063 @@
+{
+  "tool": "osmedic",
+  "capture": {
+    "mode": "replay",
+    "scene": "all"
+  },
+  "reports": {
+    "syscall": {
+      "tool": "osmedic",
+      "window": {
+        "start": "2026-12-08T08:21:50Z",
+        "end": "2026-12-08T08:24:42Z"
+      },
+      "anomalies": [
+        {
+          "type": "SYSCALL_HOTSPOT",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2268,
+              "comm": "syscall_bomb"
+            },
+            {
+              "kind": "syscall",
+              "id": 262
+            }
+          ],
+          "key_metrics": {
+            "calls_per_sec": 413080.42,
+            "baseline_calls_per_sec": 1000.0,
+            "top_syscall_id": 262,
+            "top_pid": 2268,
+            "mean_us": 1.16,
+            "p99_upper_us": 2,
+            "fired_windows": 2,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 syscall_bomb(pid 2268) 在 syscall 262 的调用路径上高频重复执行（峰值 413080 次/秒 ≈ 基线 1000 的 413.1 倍），内核态调用路径成为热点",
+          "evidence_chain": [
+            "C 检测器在 2 个窗口触发（最长连续 2 窗）",
+            "峰值调用速率 413080 次/秒 = 基线 1000 次/秒的 413.1 倍",
+            "进程 syscall_bomb(pid 2268)，syscall id 262（进入 Top-N 热点组合）"
+          ],
+          "recommendation": [
+            "定位热点调用路径：检查该系统调用的业务来源（循环/轮询/缺缓存）",
+            "考虑批处理（readv/writev 等）或用户态缓存降低调用频率",
+            "结合同窗 SYSCALL_SLOW 判定区分「高频调用」与「慢调用」两种形态"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除小样本误判：C 检测器要求频率 ≥ min-rate 且 ≥ 基线×10 才触发",
+            "排除瞬时抖动：连续 2 个 10s 窗持续触发",
+            "排除低频后台噪声：仅 Top-N 热点组合参与判定"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SYSCALL_SLOW",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2225,
+              "comm": "python3"
+            },
+            {
+              "kind": "syscall",
+              "id": 0
+            }
+          ],
+          "key_metrics": {
+            "mean_us": 371666.672,
+            "threshold_us": 10000.0,
+            "samples": 8760,
+            "p99_upper_us": 5368710,
+            "fired_windows": 14,
+            "sustained_windows": 3
+          },
+          "suspected_root_cause": "进程 python3(pid 2225) 的 syscall 0 调用路径内核态耗时过长（均值峰值 371666.7 µs 超过 10000.0 µs 阈值），调用在内核服务路径上排队或阻塞",
+          "evidence_chain": [
+            "C 检测器在 14 个窗口触发（最长连续 3 窗）",
+            "均值峰值 371666.7 µs / 阈值 10000.0 µs，触发窗内累计 8760 次完成样本",
+            "P99 桶上界峰值 5368710.0 µs（log2 直方图口径，非精确百分位）"
+          ],
+          "recommendation": [
+            "按调用类型核对内核侧等待（锁/内存/IO）与调度延迟成分",
+            "结合 off-CPU 归因（场景2）区分阻塞与调度等待",
+            "检查该调用的参数与缓冲区大小是否诱发长尾"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除预期等待调用：nanosleep/futex/poll/epoll 等 10 类等待型调用不参与判定",
+            "排除小样本误判：每窗至少 20 次完成样本",
+            "排除瞬时抖动：连续 3 个 10s 窗持续触发"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SYSCALL_ERROR_STORM",
+          "confidence": 0.92,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2256,
+              "comm": "mem_pressure"
+            },
+            {
+              "kind": "syscall",
+              "id": 257
+            }
+          ],
+          "key_metrics": {
+            "calls": 5409,
+            "errors": 2604,
+            "error_ratio": 0.48142,
+            "fired_windows": 8,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 mem_pressure(pid 2256) 的 syscall 257 调用路径持续失败（2604/5409 次 = 48.1%），失败重试路径放大内核开销",
+          "evidence_chain": [
+            "C 检测器在 8 个窗口触发（最长连续 2 窗）",
+            "触发窗内累计 5409 次调用中 2604 次返回用户可见错误（48.1%）"
+          ],
+          "recommendation": [
+            "核对失败调用的参数、资源状态与 errno 分布",
+            "检查应用是否缺少错误退避（低速重试风暴会放大开销）",
+            "结合 SYSCALL_HOTSPOT 判定确认重试是否同时推高调用频率"
+          ],
+          "severity": "medium",
+          "excluded_causes": [
+            "排除内核内部重启码：-ERESTARTSYS 系列不计为用户可见错误",
+            "排除低速退避重试：每窗至少 50 次调用才参与判定",
+            "排除瞬时抖动：连续 2 个 10s 窗持续触发"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SYSCALL_HOTSPOT",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2253,
+              "comm": "io_latency"
+            },
+            {
+              "kind": "syscall",
+              "id": 1
+            }
+          ],
+          "key_metrics": {
+            "calls_per_sec": 23701.78,
+            "baseline_calls_per_sec": 1000.0,
+            "top_syscall_id": 1,
+            "top_pid": 2253,
+            "mean_us": 2.95,
+            "p99_upper_us": 19,
+            "fired_windows": 4,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 io_latency(pid 2253) 在 syscall 1 的调用路径上高频重复执行（峰值 23702 次/秒 ≈ 基线 1000 的 23.7 倍），内核态调用路径成为热点",
+          "evidence_chain": [
+            "C 检测器在 4 个窗口触发（最长连续 2 窗）",
+            "峰值调用速率 23702 次/秒 = 基线 1000 次/秒的 23.7 倍",
+            "进程 io_latency(pid 2253)，syscall id 1（进入 Top-N 热点组合）"
+          ],
+          "recommendation": [
+            "定位热点调用路径：检查该系统调用的业务来源（循环/轮询/缺缓存）",
+            "考虑批处理（readv/writev 等）或用户态缓存降低调用频率",
+            "结合同窗 SYSCALL_SLOW 判定区分「高频调用」与「慢调用」两种形态"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除小样本误判：C 检测器要求频率 ≥ min-rate 且 ≥ 基线×10 才触发",
+            "排除瞬时抖动：连续 2 个 10s 窗持续触发",
+            "排除低频后台噪声：仅 Top-N 热点组合参与判定"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SYSCALL_ERROR_STORM",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2325,
+              "comm": "fio"
+            },
+            {
+              "kind": "syscall",
+              "id": 262
+            }
+          ],
+          "key_metrics": {
+            "calls": 3377,
+            "errors": 3120,
+            "error_ratio": 0.923897,
+            "fired_windows": 4,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 fio(pid 2325) 的 syscall 262 调用路径持续失败（3120/3377 次 = 92.4%），失败重试路径放大内核开销",
+          "evidence_chain": [
+            "C 检测器在 4 个窗口触发（最长连续 2 窗）",
+            "触发窗内累计 3377 次调用中 3120 次返回用户可见错误（92.4%）"
+          ],
+          "recommendation": [
+            "核对失败调用的参数、资源状态与 errno 分布",
+            "检查应用是否缺少错误退避（低速重试风暴会放大开销）",
+            "结合 SYSCALL_HOTSPOT 判定确认重试是否同时推高调用频率"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除内核内部重启码：-ERESTARTSYS 系列不计为用户可见错误",
+            "排除低速退避重试：每窗至少 50 次调用才参与判定",
+            "排除瞬时抖动：连续 2 个 10s 窗持续触发"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SYSCALL_HOTSPOT",
+          "confidence": 0.92,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2331,
+              "comm": "fio"
+            },
+            {
+              "kind": "syscall",
+              "id": 208
+            }
+          ],
+          "key_metrics": {
+            "calls_per_sec": 11585.93,
+            "baseline_calls_per_sec": 1000.0,
+            "top_syscall_id": 208,
+            "top_pid": 2331,
+            "mean_us": 32.83,
+            "p99_upper_us": 148,
+            "fired_windows": 4,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 fio(pid 2331) 在 syscall 208 的调用路径上高频重复执行（峰值 11586 次/秒 ≈ 基线 1000 的 11.6 倍），内核态调用路径成为热点",
+          "evidence_chain": [
+            "C 检测器在 4 个窗口触发（最长连续 2 窗）",
+            "峰值调用速率 11586 次/秒 = 基线 1000 次/秒的 11.6 倍",
+            "进程 fio(pid 2331)，syscall id 208（进入 Top-N 热点组合）"
+          ],
+          "recommendation": [
+            "定位热点调用路径：检查该系统调用的业务来源（循环/轮询/缺缓存）",
+            "考虑批处理（readv/writev 等）或用户态缓存降低调用频率",
+            "结合同窗 SYSCALL_SLOW 判定区分「高频调用」与「慢调用」两种形态"
+          ],
+          "severity": "medium",
+          "excluded_causes": [
+            "排除小样本误判：C 检测器要求频率 ≥ min-rate 且 ≥ 基线×10 才触发",
+            "排除瞬时抖动：连续 2 个 10s 窗持续触发",
+            "排除低频后台噪声：仅 Top-N 热点组合参与判定"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SYSCALL_HOTSPOT",
+          "confidence": 0.92,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2331,
+              "comm": "fio"
+            },
+            {
+              "kind": "syscall",
+              "id": 209
+            }
+          ],
+          "key_metrics": {
+            "calls_per_sec": 11681.92,
+            "baseline_calls_per_sec": 1000.0,
+            "top_syscall_id": 209,
+            "top_pid": 2331,
+            "mean_us": 47.91,
+            "p99_upper_us": 99,
+            "fired_windows": 4,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 fio(pid 2331) 在 syscall 209 的调用路径上高频重复执行（峰值 11682 次/秒 ≈ 基线 1000 的 11.7 倍），内核态调用路径成为热点",
+          "evidence_chain": [
+            "C 检测器在 4 个窗口触发（最长连续 2 窗）",
+            "峰值调用速率 11682 次/秒 = 基线 1000 次/秒的 11.7 倍",
+            "进程 fio(pid 2331)，syscall id 209（进入 Top-N 热点组合）"
+          ],
+          "recommendation": [
+            "定位热点调用路径：检查该系统调用的业务来源（循环/轮询/缺缓存）",
+            "考虑批处理（readv/writev 等）或用户态缓存降低调用频率",
+            "结合同窗 SYSCALL_SLOW 判定区分「高频调用」与「慢调用」两种形态"
+          ],
+          "severity": "medium",
+          "excluded_causes": [
+            "排除小样本误判：C 检测器要求频率 ≥ min-rate 且 ≥ 基线×10 才触发",
+            "排除瞬时抖动：连续 2 个 10s 窗持续触发",
+            "排除低频后台噪声：仅 Top-N 热点组合参与判定"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        }
+      ],
+      "source": "engine"
+    },
+    "cpu": {
+      "tool": "osmedic",
+      "window": {
+        "start": "2026-12-08T08:21:41Z",
+        "end": "2026-12-08T08:24:42Z"
+      },
+      "anomalies": [
+        {
+          "type": "CPU_HOG",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2268,
+              "comm": "syscall_bomb"
+            }
+          ],
+          "key_metrics": {
+            "cpu_percent": 101.02,
+            "pid": 2268,
+            "duration_over_80_percent_s": 23.01,
+            "fired_windows": 2,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 syscall_bomb(pid 2268) 的计算路径持续占用单核容量（101.0% × 23 秒），用户态计算路径无让出点",
+          "evidence_chain": [
+            "C 检测器在 2 个窗口触发（最长连续 2 窗）",
+            "CPU 占用峰值 101.0%（单核口径，多线程进程可 >100%）",
+            ">80% 连续段峰值 23 秒（/proc 累计 CPU 时间窗口差值口径）"
+          ],
+          "recommendation": [
+            "用线程级 CPU 分布（top -H/perf）定位热点线程与计算循环",
+            "检查该进程是否处于死循环或业务高峰",
+            "结合 SCHED_DELAY 判定确认是否同时存在就绪队列排队"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除单窗口记账尖峰：/proc 累计差值口径，长时不切换线程不再集中记账",
+            "排除瞬时突发：C 检测器要求 >80% 持续 10 秒，引擎再要求连续 2 个 10s 窗",
+            "排除 PID 复用：按 PID + 进程启动时间识别进程实例"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "SCHED_DELAY",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2225,
+              "comm": "python3"
+            }
+          ],
+          "key_metrics": {
+            "runqlat_p99_ns": 10486000,
+            "baseline_p99_ns": 1000000,
+            "samples": 580,
+            "over_threshold_samples": 9,
+            "fired_windows": 3,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 10.49 ms = 基线 1.00 ms 的 10 倍），就绪队列排队压力主导",
+          "evidence_chain": [
+            "C 检测器在 3 个窗口触发（最长连续 2 窗）",
+            "runqlat P99 峰值 10.49 ms，触发窗内累计 580 次等待样本（其中 9 次超过阈值）",
+            "等待口径：sched_wakeup → sched_switch 就绪队列段，不含主动睡眠与 IO 阻塞"
+          ],
+          "recommendation": [
+            "核对 CPU 饱和度与竞争进程（top/mpstat），确认过载来源",
+            "检查 CPU 亲和性、配额与优先级配置",
+            "结合 CPU_HOG 判定确认占用源，或降低并发度观察排队缓解"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除主动睡眠：runq_wait 只统计就绪队列等待，不含睡眠/阻塞",
+            "排除小样本误判：每窗至少 20 次样本（稀疏进程跨窗累积后判定）",
+            "排除直方图舍入：按真实超阈值样本数判定，非桶上界估计"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "CPU_HOG",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2271,
+              "comm": "stress-ng-cpu"
+            }
+          ],
+          "key_metrics": {
+            "cpu_percent": 100.18,
+            "pid": 2271,
+            "duration_over_80_percent_s": 33.02,
+            "fired_windows": 3,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 stress-ng-cpu(pid 2271) 的计算路径持续占用单核容量（100.2% × 33 秒），用户态计算路径无让出点",
+          "evidence_chain": [
+            "C 检测器在 3 个窗口触发（最长连续 2 窗）",
+            "CPU 占用峰值 100.2%（单核口径，多线程进程可 >100%）",
+            ">80% 连续段峰值 33 秒（/proc 累计 CPU 时间窗口差值口径）"
+          ],
+          "recommendation": [
+            "用线程级 CPU 分布（top -H/perf）定位热点线程与计算循环",
+            "检查该进程是否处于死循环或业务高峰",
+            "结合 SCHED_DELAY 判定确认是否同时存在就绪队列排队"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除单窗口记账尖峰：/proc 累计差值口径，长时不切换线程不再集中记账",
+            "排除瞬时突发：C 检测器要求 >80% 持续 10 秒，引擎再要求连续 2 个 10s 窗",
+            "排除 PID 复用：按 PID + 进程启动时间识别进程实例"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "CPU_HOG",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2273,
+              "comm": "stress-ng-cpu"
+            }
+          ],
+          "key_metrics": {
+            "cpu_percent": 100.42,
+            "pid": 2273,
+            "duration_over_80_percent_s": 33.02,
+            "fired_windows": 3,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 stress-ng-cpu(pid 2273) 的计算路径持续占用单核容量（100.4% × 33 秒），用户态计算路径无让出点",
+          "evidence_chain": [
+            "C 检测器在 3 个窗口触发（最长连续 2 窗）",
+            "CPU 占用峰值 100.4%（单核口径，多线程进程可 >100%）",
+            ">80% 连续段峰值 33 秒（/proc 累计 CPU 时间窗口差值口径）"
+          ],
+          "recommendation": [
+            "用线程级 CPU 分布（top -H/perf）定位热点线程与计算循环",
+            "检查该进程是否处于死循环或业务高峰",
+            "结合 SCHED_DELAY 判定确认是否同时存在就绪队列排队"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除单窗口记账尖峰：/proc 累计差值口径，长时不切换线程不再集中记账",
+            "排除瞬时突发：C 检测器要求 >80% 持续 10 秒，引擎再要求连续 2 个 10s 窗",
+            "排除 PID 复用：按 PID + 进程启动时间识别进程实例"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "CPU_HOG",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2274,
+              "comm": "stress-ng-cpu"
+            }
+          ],
+          "key_metrics": {
+            "cpu_percent": 99.52,
+            "pid": 2274,
+            "duration_over_80_percent_s": 33.02,
+            "fired_windows": 3,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 stress-ng-cpu(pid 2274) 的计算路径持续占用单核容量（99.5% × 33 秒），用户态计算路径无让出点",
+          "evidence_chain": [
+            "C 检测器在 3 个窗口触发（最长连续 2 窗）",
+            "CPU 占用峰值 99.5%（单核口径，多线程进程可 >100%）",
+            ">80% 连续段峰值 33 秒（/proc 累计 CPU 时间窗口差值口径）"
+          ],
+          "recommendation": [
+            "用线程级 CPU 分布（top -H/perf）定位热点线程与计算循环",
+            "检查该进程是否处于死循环或业务高峰",
+            "结合 SCHED_DELAY 判定确认是否同时存在就绪队列排队"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除单窗口记账尖峰：/proc 累计差值口径，长时不切换线程不再集中记账",
+            "排除瞬时突发：C 检测器要求 >80% 持续 10 秒，引擎再要求连续 2 个 10s 窗",
+            "排除 PID 复用：按 PID + 进程启动时间识别进程实例"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        },
+        {
+          "type": "CPU_HOG",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2272,
+              "comm": "stress-ng-cpu"
+            }
+          ],
+          "key_metrics": {
+            "cpu_percent": 99.91,
+            "pid": 2272,
+            "duration_over_80_percent_s": 33.02,
+            "fired_windows": 3,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 stress-ng-cpu(pid 2272) 的计算路径持续占用单核容量（99.9% × 33 秒），用户态计算路径无让出点",
+          "evidence_chain": [
+            "C 检测器在 3 个窗口触发（最长连续 2 窗）",
+            "CPU 占用峰值 99.9%（单核口径，多线程进程可 >100%）",
+            ">80% 连续段峰值 33 秒（/proc 累计 CPU 时间窗口差值口径）"
+          ],
+          "recommendation": [
+            "用线程级 CPU 分布（top -H/perf）定位热点线程与计算循环",
+            "检查该进程是否处于死循环或业务高峰",
+            "结合 SCHED_DELAY 判定确认是否同时存在就绪队列排队"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除单窗口记账尖峰：/proc 累计差值口径，长时不切换线程不再集中记账",
+            "排除瞬时突发：C 检测器要求 >80% 持续 10 秒，引擎再要求连续 2 个 10s 窗",
+            "排除 PID 复用：按 PID + 进程启动时间识别进程实例"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": null,
+            "stack_valid_ratio": null,
+            "note": "counts-map 全量 drain 设计，无 ringbuf 丢弃通道；LRU 淘汰边界见契约"
+          }
+        }
+      ],
+      "source": "engine"
+    },
+    "io": {
+      "tool": "osmedic",
+      "window": {
+        "start": "2026-12-08T08:21:40Z",
+        "end": "2026-12-08T08:24:42Z"
+      },
+      "anomalies": [
+        {
+          "type": "AIO_COMPLETION_WAIT",
+          "confidence": 0.92,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2331,
+              "comm": "fio",
+              "process_start_ns": 1549964124754
+            }
+          ],
+          "key_metrics": {
+            "latency_ns_total": 84305739520,
+            "request_count": 299317,
+            "latency_avg_ns": 281660,
+            "latency_max_ns": 47357460,
+            "over_threshold_ratio": 0.0349,
+            "sustained_windows": 3
+          },
+          "suspected_root_cause": "已完成的 AIO 请求滞留内核完成队列排队等待应用取回（平均 0.3 ms × 299317 次），应用取回频率或批次策略不足",
+          "evidence_chain": [
+            "进程 fio(pid 2331) 的 native AIO 请求完成到应用取回平均等待 0.3 ms，触发 3 个窗口（最长连续 3 窗）",
+            "共 299317 次取回累计 84.3 秒，单次最长 47.4 ms",
+            "超 3.0 ms 阈值的取回样本占 3.5%（尾延迟口径，最慢 10451 次显著超阈）",
+            "ringbuf 丢弃 0（health 行自证）"
+          ],
+          "recommendation": [
+            "检查应用 io_getevents 取回频率与批次大小（增大取回批次/缩短取回间隔）",
+            "核查应用取回线程是否被调度延迟或 CPU 饥饿",
+            "对照块层 IO_JITTER 判定：若块层不慢而取回慢，问题在应用侧取回策略"
+          ],
+          "severity": "medium",
+          "excluded_causes": [
+            "排除小样本误判：触发窗内取回样本 299317 次 ≥ 20 下限",
+            "排除瞬时抖动：连续 3 个窗口持续超阈值"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": 0,
+            "stack_valid_ratio": null
+          },
+          "missing_evidence": [
+            "应用取回结果的频率、批次和线程调度（用户态侧数据）",
+            "AIO 完成到取回之间的应用线程状态（off-CPU 归因）"
+          ]
+        }
+      ],
+      "source": "engine"
+    },
+    "mem": {
+      "tool": "osmedic",
+      "window": {
+        "start": "2026-12-08T08:21:43Z",
+        "end": "2026-12-08T08:24:42Z"
+      },
+      "anomalies": [
+        {
+          "type": "MEM_PRESSURE",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "process",
+              "pid": 2278,
+              "comm": "stress-ng-vm",
+              "process_start_ns": 1460109791511
+            }
+          ],
+          "key_metrics": {
+            "faults_per_sec": 16366.747,
+            "baseline_faults_per_sec": 1000.0,
+            "top_pid": 2278,
+            "fault_streak_windows": 8,
+            "large_mmap_calls": 172,
+            "large_mmap_bytes": 11249143808,
+            "rss_bytes": 69181440,
+            "fired_windows": 3,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "进程 stress-ng-vm(pid 2278) 工作集增长使缺页路径高频执行（峰值 16367 次/秒 = 基线 1000 的 16.4 倍），内存访问路径持续触发缺页",
+          "evidence_chain": [
+            "C 检测器在 3 个窗口触发（最长连续 2 窗，1s 窗连续超阈峰值 8 窗）",
+            "缺页率峰值 16367 次/秒 = 基线 1000 次/秒的 16.4 倍",
+            "同窗大块 mmap（≥1MiB）172 次 / 10728.0 MiB，失败 0 次",
+            "RSS 峰值 66.0 MiB（/proc statm 对账，进程实例一致）"
+          ],
+          "recommendation": [
+            "检查工作集变化与 mmap 行为（大块申请/反复触碰）",
+            "核对 cgroup 内存限额与进程 RSS 增长",
+            "结合 OOM_KILL 判定确认是否已演进到 OOM 路径"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除瞬时抖动：C 检测器要求连续 1s 窗超阈（基线×5），引擎再要求连续 2 个 10s 窗",
+            "排除 OOM 回收主导：缺页激增期间无 OOM_KILL 事件",
+            "排除采集缺口：窗口不完整（window_incomplete）时 C 检测器抑制告警"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": 0,
+            "aggregation_dropped": 0,
+            "stack_valid_ratio": null
+          },
+          "missing_evidence": [
+            "回收压力（vmscan/kswapd/direct reclaim）未观测——场景4 验收缺口，缺页激增的回收侧归因待补"
+          ]
+        }
+      ],
+      "source": "engine"
+    },
+    "lock": {
+      "tool": "osmedic",
+      "window": {
+        "start": "2026-12-08T08:21:40Z",
+        "end": "2026-12-08T08:24:42Z"
+      },
+      "anomalies": [
+        {
+          "type": "LOCK_CONTENTION",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "lock",
+              "uaddr": "0x4040a0"
+            },
+            {
+              "kind": "process",
+              "pid": 2283,
+              "comm": "lock_bomb",
+              "process_start_ns": 1489663917524
+            },
+            {
+              "kind": "thread",
+              "tid": 2284
+            },
+            {
+              "kind": "thread",
+              "tid": 2285
+            },
+            {
+              "kind": "thread",
+              "tid": 2286
+            },
+            {
+              "kind": "thread",
+              "tid": 2287
+            },
+            {
+              "kind": "thread",
+              "tid": 2288
+            },
+            {
+              "kind": "thread",
+              "tid": 2289
+            },
+            {
+              "kind": "thread",
+              "tid": 2290
+            },
+            {
+              "kind": "thread",
+              "tid": 2291
+            }
+          ],
+          "key_metrics": {
+            "wait_ns_total": 188284237589,
+            "waiter_count": 8,
+            "uaddr": "0x4040a0",
+            "wait_ns_max": 29867456,
+            "fired_windows": 4,
+            "sustained_windows": 4
+          },
+          "suspected_root_cause": "8 个线程在进程 lock_bomb(pid 2283) 的锁 0x4040a0 上排队等待，累计 188.3 秒",
+          "evidence_chain": [
+            "8 个线程在进程 lock_bomb(pid 2283) 的锁 0x4040a0 上并发等待，触发 4 个窗口（最长连续 4 窗）",
+            "该锁累计等待 188.3 秒 / 22852 次等待，单次最长 29.9 ms",
+            "并发峰值 waiter_count=7（内核态 counts map 直接证据）",
+            "off-CPU 记账与等待一致率 99.83%",
+            "timeout 类等待占比 0.0%（ret<0 分类）",
+            "栈有效率 100.0%",
+            "ringbuf 丢弃 0（health 行自证）"
+          ],
+          "recommendation": [
+            "用 lock_stack 附属行的睡眠点用户栈与锁地址定位争抢调用点",
+            "缩小临界区：把可移出锁的操作（I/O、计算）移到锁外",
+            "拆分锁：分片数据结构或改用细粒度/无锁设计"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除周期性睡眠：8 个不同线程在该锁并发等待（周期性睡眠锁不会出现并发排队；timeout 类等待占比 0.0%）",
+            "排除调度延迟主导：off-CPU 记账与等待一致率 99.83% ≥ 90%（等待期间几乎全程不在 CPU 上，符合 futex 睡眠语义）"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": 0,
+            "stack_valid_ratio": 1.0
+          }
+        },
+        {
+          "type": "LOCK_CONTENTION",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "lock",
+              "uaddr": "0x7fb469b14d50"
+            },
+            {
+              "kind": "process",
+              "pid": 2225,
+              "comm": "python3",
+              "process_start_ns": 1337811214987
+            },
+            {
+              "kind": "thread",
+              "tid": 2225
+            },
+            {
+              "kind": "thread",
+              "tid": 2245
+            },
+            {
+              "kind": "thread",
+              "tid": 2246
+            },
+            {
+              "kind": "thread",
+              "tid": 2247
+            },
+            {
+              "kind": "thread",
+              "tid": 2248
+            },
+            {
+              "kind": "thread",
+              "tid": 2249
+            },
+            {
+              "kind": "thread",
+              "tid": 2255
+            },
+            {
+              "kind": "thread",
+              "tid": 2258
+            }
+          ],
+          "key_metrics": {
+            "wait_ns_total": 483596161,
+            "waiter_count": 12,
+            "uaddr": "0x7fb469b14d50",
+            "wait_ns_max": 5388692,
+            "fired_windows": 3,
+            "sustained_windows": 3
+          },
+          "suspected_root_cause": "12 个线程在进程 python3(pid 2225) 的锁 0x7fb469b14d50 上排队等待，累计 0.5 秒",
+          "evidence_chain": [
+            "12 个线程在进程 python3(pid 2225) 的锁 0x7fb469b14d50 上并发等待，触发 3 个窗口（最长连续 3 窗）",
+            "该锁累计等待 0.5 秒 / 1730 次等待，单次最长 5.4 ms",
+            "并发峰值 waiter_count=4（内核态 counts map 直接证据）",
+            "off-CPU 记账与等待一致率 95.88%",
+            "timeout 类等待占比 0.5%（ret<0 分类）",
+            "栈有效率 100.0%",
+            "ringbuf 丢弃 0（health 行自证）"
+          ],
+          "recommendation": [
+            "用 lock_stack 附属行的睡眠点用户栈与锁地址定位争抢调用点",
+            "缩小临界区：把可移出锁的操作（I/O、计算）移到锁外",
+            "拆分锁：分片数据结构或改用细粒度/无锁设计"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除周期性睡眠：12 个不同线程在该锁并发等待（周期性睡眠锁不会出现并发排队；timeout 类等待占比 0.5%）",
+            "排除调度延迟主导：off-CPU 记账与等待一致率 95.88% ≥ 90%（等待期间几乎全程不在 CPU 上，符合 futex 睡眠语义）"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": 0,
+            "stack_valid_ratio": 1.0
+          }
+        },
+        {
+          "type": "LOCK_CONTENTION",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "lock",
+              "uaddr": "0x7fb469b14d54"
+            },
+            {
+              "kind": "process",
+              "pid": 2225,
+              "comm": "python3",
+              "process_start_ns": 1337811214987
+            },
+            {
+              "kind": "thread",
+              "tid": 2225
+            },
+            {
+              "kind": "thread",
+              "tid": 2245
+            },
+            {
+              "kind": "thread",
+              "tid": 2246
+            },
+            {
+              "kind": "thread",
+              "tid": 2247
+            },
+            {
+              "kind": "thread",
+              "tid": 2248
+            },
+            {
+              "kind": "thread",
+              "tid": 2249
+            },
+            {
+              "kind": "thread",
+              "tid": 2255
+            },
+            {
+              "kind": "thread",
+              "tid": 2258
+            }
+          ],
+          "key_metrics": {
+            "wait_ns_total": 328701671,
+            "waiter_count": 12,
+            "uaddr": "0x7fb469b14d54",
+            "wait_ns_max": 4305180,
+            "fired_windows": 2,
+            "sustained_windows": 2
+          },
+          "suspected_root_cause": "12 个线程在进程 python3(pid 2225) 的锁 0x7fb469b14d54 上排队等待，累计 0.3 秒",
+          "evidence_chain": [
+            "12 个线程在进程 python3(pid 2225) 的锁 0x7fb469b14d54 上并发等待，触发 2 个窗口（最长连续 2 窗）",
+            "该锁累计等待 0.3 秒 / 1254 次等待，单次最长 4.3 ms",
+            "并发峰值 waiter_count=4（内核态 counts map 直接证据）",
+            "off-CPU 记账与等待一致率 95.61%",
+            "timeout 类等待占比 0.9%（ret<0 分类）",
+            "栈有效率 100.0%",
+            "ringbuf 丢弃 0（health 行自证）"
+          ],
+          "recommendation": [
+            "用 lock_stack 附属行的睡眠点用户栈与锁地址定位争抢调用点",
+            "缩小临界区：把可移出锁的操作（I/O、计算）移到锁外",
+            "拆分锁：分片数据结构或改用细粒度/无锁设计"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除周期性睡眠：12 个不同线程在该锁并发等待（周期性睡眠锁不会出现并发排队；timeout 类等待占比 0.9%）",
+            "排除调度延迟主导：off-CPU 记账与等待一致率 95.61% ≥ 90%（等待期间几乎全程不在 CPU 上，符合 futex 睡眠语义）"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": 0,
+            "stack_valid_ratio": 1.0
+          }
+        }
+      ],
+      "source": "engine"
+    },
+    "net": {
+      "tool": "osmedic",
+      "window": {
+        "start": "2026-12-08T08:23:35Z",
+        "end": "2026-12-08T08:24:42Z"
+      },
+      "anomalies": [
+        {
+          "type": "NET_LATENCY",
+          "confidence": 0.98,
+          "related_objects": [
+            {
+              "kind": "service",
+              "daddr": "127.0.0.1",
+              "dport": 52744,
+              "op": 1
+            },
+            {
+              "kind": "process",
+              "pid": 2299,
+              "comm": "python3"
+            },
+            {
+              "kind": "thread",
+              "tid": 2300
+            },
+            {
+              "kind": "thread",
+              "tid": 2301
+            },
+            {
+              "kind": "thread",
+              "tid": 2302
+            },
+            {
+              "kind": "thread",
+              "tid": 2303
+            },
+            {
+              "kind": "thread",
+              "tid": 2304
+            },
+            {
+              "kind": "thread",
+              "tid": 2305
+            },
+            {
+              "kind": "thread",
+              "tid": 2306
+            },
+            {
+              "kind": "thread",
+              "tid": 2307
+            }
+          ],
+          "key_metrics": {
+            "latency_ns_total": 257585951648,
+            "request_count": 641,
+            "daddr": "127.0.0.1",
+            "dport": 52744,
+            "op": 1,
+            "latency_avg_ns": 401850159,
+            "sustained_windows": 4
+          },
+          "suspected_root_cause": "进程 python3(pid 2299) 与 127.0.0.1:52744 的UDP 查询往返平均 401.9 ms（641 次/连续 4 窗），指向服务端处理慢或网络路径劣化",
+          "evidence_chain": [
+            "进程 python3(pid 2299) 到 127.0.0.1:52744 的UDP 查询平均延迟 401.9 ms，触发 4 个窗口（最长连续 4 窗）",
+            "共 641 次请求累计 257.6 秒，单次最长 408.2 ms",
+            "8 个线程的请求都变慢（系统性，非单线程抖动）",
+            "ringbuf 丢弃 0（health 行自证）"
+          ],
+          "recommendation": [
+            "核对 127.0.0.1:52744 服务端处理耗时（应用日志 / 服务端侧观测）",
+            "检查客户端到服务端的网络路径（rtt / 丢包 / qdisc）",
+            "若为 DNS 类服务，检查上游转发与缓存命中"
+          ],
+          "severity": "high",
+          "excluded_causes": [
+            "排除小样本误判：触发窗内请求量 641 次 ≥ 20 下限",
+            "排除单次离群主导：平均延迟 401.9 ms 即超阈值（单次最长 408.2 ms），是系统性变慢而非个别慢请求",
+            "排除瞬时抖动：连续 4 个窗口持续超阈值"
+          ],
+          "data_quality": {
+            "complete": true,
+            "ringbuf_dropped": 0,
+            "stack_valid_ratio": null
+          }
+        }
+      ],
+      "source": "engine"
+    }
+  },
+  "errors": {}
+}
