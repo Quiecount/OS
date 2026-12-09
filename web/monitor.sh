@@ -29,7 +29,9 @@ cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
 trap cleanup EXIT
 
 for l in "${LOADERS[@]}"; do
-  "$l" >> "$EVENTS" 2>/dev/null &
+  # stdbuf -oL 行缓冲：多加载器并发追加同一文件时保证行原子性
+  # （12-09 实测：默认 4KB 块缓冲导致行交错截断，产生可解析的无 ts 碎片毒化时间窗）
+  stdbuf -oL "$l" >> "$EVENTS" 2>/dev/null &
   pids+=($!)
 done
 
@@ -47,13 +49,24 @@ path, slice_s = sys.argv[1], float(sys.argv[2])
 with open(path, encoding="utf-8") as f:
     lines = f.read().splitlines()
 
+
+def valid_ts(evt):
+    ts = evt.get("ts_ns")
+    return ts if isinstance(ts, (int, float)) and ts > 0 else None
+
+
+# 最新时间戳只认有效 ts_ns：health 附属行无 ts（12-09 实测：末行恰为 health 行
+# 时 latest=0 → cutoff 为负 → 整个文件被放行，报告窗口跨到开机时刻）
 latest = 0
 for ln in reversed(lines):
     try:
-        latest = json.loads(ln).get("ts_ns", 0)
-        break
+        evt = json.loads(ln)
     except Exception:
         continue
+    ts = valid_ts(evt)
+    if ts:
+        latest = ts
+        break
 
 cutoff = latest - slice_s * 1e9
 for ln in lines:
@@ -61,7 +74,11 @@ for ln in lines:
         evt = json.loads(ln)
     except Exception:
         continue
-    if evt.get("ts_ns", 0) >= cutoff:
+    if evt.get("type") == "health":
+        print(ln)  # 附属行无 ts：透传，windowing 只取其 data_quality
+        continue
+    ts = valid_ts(evt)
+    if ts and ts >= cutoff:
         print(ln)
 PY
 done

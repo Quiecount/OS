@@ -726,11 +726,27 @@ def evaluate_io(windows, rules, health):
 # 引擎消费这些告警行：10s 窗持续性过滤 + 加分制置信度 + 严重度 + 排除器 +
 # 机制词根因重写（C 文案面向运维速览，引擎面向契约 §四 统一报告）。
 
+# 观测工具自身进程不作为被观测对象（12-09 实测：mem_pressure 加载器轮询
+# /proc 中已退出进程产生 openat 失败风暴，被 syscall 探针报成
+# SYSCALL_ERROR_STORM——探针互相观测的假阳性）。名单 = build/ 下加载器名；
+# 注入程序（*_bomb / stress-ng）不在其列，真实故障不受影响。
+PROBE_DENYLIST = frozenset((
+    "execsnoop", "syscall_hotspot", "cpu_hog", "io_latency",
+    "mem_pressure", "lock_contention", "net_latency",
+))
+
+
 def _group_alerts(windows, field, key_func):
-    """C 检测器告警行按 key_func 分组 → {key: [(window, row), ...]}。"""
+    """C 检测器告警行按 key_func 分组 → {key: [(window, row), ...]}。
+
+    探针自身进程（PROBE_DENYLIST）不参与分组：探针的自身行为
+    （如轮询 /proc 已退出进程的 openat 失败）不是被观测系统的异常。
+    """
     grouped = defaultdict(list)
     for win in windows:
         for row in win[field]:
+            if row.get("comm", "") in PROBE_DENYLIST:
+                continue
             grouped[key_func(row)].append((win, row))
     return grouped
 
