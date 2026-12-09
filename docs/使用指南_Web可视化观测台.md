@@ -6,6 +6,8 @@
 > 均已并入 dashboard；本文档留档备查。
 > 新前端使用：`python3 -m dashboard --port 8765`（VM 上）+ 浏览器控制采集开始/停止、
 > 导入 JSONL 回放、历史会话一键回放、生成会话级 LLM 诊断报告。
+> **新机器部署与演示流程详见 `docs/使用指南_dashboard诊断面板.md`**（含 SSH 隧道、
+> AllowTcpForwarding、CRLF 坑、连环注入脚本等完整步骤）。
 
 > 展示层实现，对应设计文档见 `docs/开发指南_阶段4_LLM报告与可视化.md` §3。
 > 设计原则：**前端 = 接口契约的纯消费者**——核心管线（eBPF/Python）不为前端改一行。
