@@ -61,7 +61,8 @@ def _config():
 
 def _check_url(base):
     parsed = urllib.parse.urlsplit(base)
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if not parsed.hostname or parsed.username or parsed.password \
+            or parsed.query or parsed.fragment:
         raise ValueError("llm_url_invalid")
     if parsed.scheme == "https":
         return
@@ -111,7 +112,10 @@ def _parse_content(content, items):
         if text.startswith("json"):
             text = text[4:]
         text = text.strip()
-    result = json.loads(text)
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError("schema_invalid") from exc
     if not isinstance(result, dict) or set(result) != {"reviews"}:
         raise ValueError("schema_invalid")
     reviews = result["reviews"]
@@ -123,7 +127,7 @@ def _parse_content(content, items):
     for item in reviews:
         if not isinstance(item, dict) or set(item) != {"id", "verdict", "explanation"}:
             raise ValueError("schema_invalid")
-        if item["id"] not in known or item["id"] in seen:
+        if not isinstance(item["id"], str) or item["id"] not in known or item["id"] in seen:
             raise ValueError("schema_invalid")
         seen.add(item["id"])
         if item["verdict"] not in VERDICTS:
@@ -165,6 +169,39 @@ def _call(base, model, key, items):
         "temperature": 0,
         "max_tokens": 8000,
     }
+    # 阿里百炼（dashscope）deepseek 系模型：关思考 + 强制 JSON schema 输出，
+    # 从 API 层保证结构（移植自 dev/yu 0e4ec57，四段式说明仍由 prompt 约束）
+    host = urllib.parse.urlsplit(base).hostname
+    beijing_bailian = host == "dashscope.aliyuncs.com" \
+        or host.endswith(".cn-beijing.maas.aliyuncs.com")
+    if beijing_bailian and model in ("deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"):
+        payload["enable_thinking"] = False
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "osmedic_reviews",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {"reviews": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string",
+                                       "enum": [item["id"] for item in items]},
+                                "verdict": {"type": "string", "enum": list(VERDICTS)},
+                                "explanation": {"type": "string"},
+                            },
+                            "required": ["id", "verdict", "explanation"],
+                            "additionalProperties": False,
+                        },
+                    }},
+                    "required": ["reviews"],
+                    "additionalProperties": False,
+                },
+            },
+        }
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         base + "/chat/completions", data=body,

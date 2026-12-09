@@ -16,3 +16,9 @@ Thumbs.db
 a.out
 build/
 src/vmlinux.h
+/src/.output/
+
+# 运行产物：dashboard 会话目录（output/dashboard/session-*）与 Python 缓存
+output/
+__pycache__/
+*.pyc
