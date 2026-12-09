@@ -1,0 +1,65 @@
+{
+  "tool": "osmedic",
+  "window": {
+    "start": "2026-12-06T07:28:30Z",
+    "end": "2026-12-06T07:28:55Z"
+  },
+  "anomalies": [
+    {
+      "type": "MEM_PRESSURE",
+      "confidence": 0.98,
+      "related_objects": [
+        {
+          "kind": "process",
+          "pid": 25779,
+          "comm": "stress-ng-vm",
+          "process_start_ns": 264854219969881
+        }
+      ],
+      "key_metrics": {
+        "faults_per_sec": 15413.623,
+        "baseline_faults_per_sec": 1000.0,
+        "top_pid": 25779,
+        "fault_streak_windows": 10,
+        "large_mmap_calls": 130,
+        "large_mmap_bytes": 8548003840,
+        "rss_bytes": 69099520,
+        "fired_windows": 3,
+        "sustained_windows": 2
+      },
+      "suspected_root_cause": "进程 stress-ng-vm(pid 25779) 工作集增长使缺页路径高频执行（峰值 15414 次/秒 = 基线 1000 的 15.4 倍），内存访问路径持续触发缺页",
+      "evidence_chain": [
+        "C 检测器在 3 个窗口触发（最长连续 2 窗，1s 窗连续超阈峰值 10 窗）",
+        "缺页率峰值 15414 次/秒 = 基线 1000 次/秒的 15.4 倍",
+        "同窗大块 mmap（≥1MiB）130 次 / 8152.0 MiB，失败 0 次",
+        "RSS 峰值 65.9 MiB（/proc statm 对账，进程实例一致）"
+      ],
+      "recommendation": [
+        "检查工作集变化与 mmap 行为（大块申请/反复触碰）",
+        "核对 cgroup 内存限额与进程 RSS 增长",
+        "结合 OOM_KILL 判定确认是否已演进到 OOM 路径"
+      ],
+      "severity": "high",
+      "excluded_causes": [
+        "排除瞬时抖动：C 检测器要求连续 1s 窗超阈（基线×5），引擎再要求连续 2 个 10s 窗",
+        "排除 OOM 回收主导：缺页激增期间无 OOM_KILL 事件",
+        "排除采集缺口：窗口不完整（window_incomplete）时 C 检测器抑制告警"
+      ],
+      "data_quality": {
+        "complete": true,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0,
+        "stack_valid_ratio": null
+      },
+      "missing_evidence": [
+        "回收压力（vmscan/kswapd/direct reclaim）未观测——场景4 验收缺口，缺页激增的回收侧归因待补"
+      ],
+      "llm_review": {
+        "status": "agreement",
+        "model": "glm-4-flash",
+        "explanation": "根据提供的证据，缺页率显著高于基线，且与进程 stress-ng-vm 的 PID 25779 相关，表明该进程的工作集增长导致内存访问路径频繁触发缺页，与规则引擎的根因语句一致。",
+        "requires_review": false
+      }
+    }
+  ]
+}

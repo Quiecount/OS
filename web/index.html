@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>osmedic 系统异常观测台</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --ink: #1f2937; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #2563eb; --ok: #16a34a; --ok-bg: #f0fdf4;
+    --bad: #dc2626; --bad-bg: #fef2f2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  a { color: var(--accent); }
+
+  /* ── 左侧导航栏 ── */
+  aside { position: fixed; left: 0; top: 0; bottom: 0; width: 218px;
+          background: #0f172a; display: flex; flex-direction: column; z-index: 10; }
+  .logo { padding: 18px 20px 12px; color: #fff; font-size: 17px; font-weight: 700;
+          letter-spacing: 1px; }
+  .logo b { color: #38bdf8; }
+  #sel { margin: 0 14px 8px; padding: 7px 9px; width: calc(100% - 28px);
+         background: #1e293b; color: #e2e8f0; border: none; border-radius: 6px;
+         font-size: 12.5px; }
+  .live { display: flex; align-items: center; gap: 8px; margin: 0 14px 10px;
+          padding: 7px 10px; background: #1e293b; border-radius: 6px; color: #e2e8f0;
+          font-size: 12.5px; cursor: pointer; user-select: none; }
+  .live:hover { background: #273449; }
+  .live .dot { width: 8px; height: 8px; border-radius: 50%; background: #475569; }
+  .live.on .dot { background: #22c55e; animation: pulse 1.6s infinite; }
+  .live .lstate { margin-left: auto; color: #64748b; font-size: 11px; }
+  .live.on .lstate { color: #22c55e; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, .5); }
+    70% { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+  }
+  nav { flex: 1; overflow-y: auto; padding-bottom: 10px; }
+  .ngroup { padding: 14px 20px 5px; font-size: 11px; color: #64748b; letter-spacing: 2px; }
+  nav a { display: flex; align-items: center; gap: 8px; padding: 9px 18px;
+          color: #94a3b8; font-size: 13.5px; text-decoration: none;
+          border-left: 3px solid transparent; }
+  nav a:hover { color: #fff; background: #1e293b; }
+  nav a.active { color: #fff; background: #1e293b; border-left-color: #38bdf8; }
+  nav a .badge { margin-left: auto; background: #dc2626; color: #fff; font-size: 11px;
+                 font-weight: 700; border-radius: 999px; padding: 1px 8px; }
+  .side-foot { padding: 12px 20px; font-size: 11px; color: #64748b; line-height: 1.7;
+               border-top: 1px solid #1e293b; }
+
+  /* ── 主区 ── */
+  main { margin-left: 218px; padding: 22px 30px 48px; max-width: 1220px; }
+  .ph { display: flex; align-items: baseline; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .ph h2 { font-size: 20px; }
+  .ph .sub { font-size: 13px; color: var(--muted); }
+  .ph .sub b { color: var(--ok); }
+  .ph .win { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .panel h3 { font-size: 13.5px; padding: 11px 16px; border-bottom: 1px solid var(--line);
+              color: var(--muted); font-weight: 600; display: flex; align-items: center; }
+  .panel h3 .r { margin-left: auto; font-size: 11px; font-weight: 400; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); font-size: 14px;
+           line-height: 1.8; }
+
+  /* 总览 */
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 10px 16px; font-size: 12px; color: var(--muted); }
+  .stat b { display: block; font-size: 19px; color: var(--ink); margin-top: 2px; }
+  .stat.bad b { color: var(--bad); }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .card { display: block; background: var(--card); border: 1px solid var(--line);
+          border-radius: 10px; padding: 14px 14px 12px; position: relative;
+          overflow: hidden; text-decoration: none; color: var(--ink); }
+  .card .no { font-size: 11px; color: var(--muted); letter-spacing: 2px; }
+  .card .name { font-size: 14px; font-weight: 600; margin-top: 2px; }
+  .card .state { margin-top: 10px; font-size: 13px; font-weight: 600; }
+  .card.ok { border-top: 3px solid var(--ok); }
+  .card.ok .state { color: var(--ok); }
+  .card.bad { border-top: 3px solid var(--bad); background: var(--bad-bg); }
+  .card.bad .state { color: var(--bad); }
+  .card .count { position: absolute; right: 12px; top: 12px; font-size: 20px;
+                 font-weight: 700; color: var(--bad); }
+
+  /* 环状图 */
+  .dgrid { display: grid; grid-template-columns: 320px 320px 1fr; gap: 16px; margin-top: 16px; }
+  .donut-flex { display: flex; align-items: center; gap: 14px; padding: 16px; }
+  .dsvg { width: 140px; height: 140px; flex: none; }
+  .dleg { flex: 1; min-width: 0; }
+  .dleg .li { display: flex; align-items: center; gap: 8px; font-size: 12.5px;
+              padding: 3px 0; color: var(--ink); }
+  .dleg .li .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .dleg .li .n { margin-left: auto; font-weight: 600; }
+  .dleg .li.zero { color: var(--muted); }
+
+  /* 趋势图 */
+  .trendbox { padding: 12px 16px 8px; }
+  .tleg { display: flex; gap: 14px; flex-wrap: wrap; padding: 6px 2px 10px;
+          font-size: 12px; color: var(--muted); }
+  .tleg span { display: inline-flex; align-items: center; gap: 5px; }
+  .tleg i { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+
+  /* 告警行 */
+  .trow { display: flex; align-items: center; gap: 14px; padding: 12px 16px;
+          border-bottom: 1px solid var(--line); cursor: pointer; }
+  .trow:last-child { border-bottom: none; }
+  .trow:hover { background: #f8fafc; }
+  .trow .tp { flex: 1; min-width: 0; }
+  .trow .ty { font-weight: 600; font-size: 13.5px; }
+  .trow .pr { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .trow .scn { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .trow .confwrap { width: 190px; display: flex; align-items: center; gap: 8px;
+                    font-size: 12px; color: var(--muted); }
+  .trow .confwrap .bar { flex: 1; }
+  .dgrid .trow .confwrap { width: 110px; }
+  .bar { height: 5px; background: var(--line); border-radius: 3px; min-width: 60px; }
+  .bar i { display: block; height: 5px; border-radius: 3px; background: var(--accent); }
+
+  /* 测试报告页 */
+  .hint { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+          border-radius: 8px; padding: 10px 14px; font-size: 12.5px;
+          margin-bottom: 14px; line-height: 1.6; }
+  .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+           gap: 12px; }
+  .tcard { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+           padding: 14px 16px; cursor: pointer; position: relative; }
+  .tcard:hover { border-color: var(--accent); }
+  .tcard.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .tcard .tname { font-weight: 600; font-size: 13.5px; word-break: break-all; }
+  .tcard .tsub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .tcard .tsev { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .tcard .tscn { margin-top: 8px; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+
+  /* 场景页规则/历史双栏 */
+  .rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+  @media (max-width: 1100px) { .rgrid { grid-template-columns: 1fr; } }
+
+  /* 表格 */
+  .tblwrap { overflow-x: auto; }
+  table.tbl { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  .tbl th { background: #f8fafc; color: var(--muted); font-size: 11.5px; text-align: left;
+            padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap;
+            font-weight: 600; }
+  .tbl td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .tbl tbody tr { cursor: pointer; }
+  .tbl tbody tr:hover td { background: #f8fafc; }
+  .tbl td.met { color: var(--muted); font-size: 12px; max-width: 460px; }
+
+  /* 场景页异常卡片 */
+  .acard { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+           padding: 16px 18px; margin-bottom: 12px; }
+  .acard .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .acard .head h4 { font-size: 15px; }
+  .acard .head .conf { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .acard .proc { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .kvs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .kv { background: #f8fafc; border: 1px solid var(--line); border-radius: 8px;
+        padding: 7px 10px; min-width: 110px; }
+  .kv span { display: block; font-size: 11px; color: var(--muted); }
+  .kv b { font-size: 13px; font-weight: 600; word-break: break-all; }
+  .acard .cause { margin-top: 12px; padding: 12px 14px; background: #fffbeb;
+                  border: 1px solid #fde68a; border-radius: 8px; font-size: 13.5px;
+                  line-height: 1.6; }
+  .acard .cause b { color: #92400e; }
+  .acard .links { margin-top: 12px; font-size: 12.5px; display: flex; gap: 18px; }
+
+  /* 双栏（根因分析 / 诊断报告） */
+  .layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
+  .picker { max-height: calc(100vh - 140px); overflow-y: auto; }
+  .prow { padding: 11px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .prow:last-child { border-bottom: none; }
+  .prow:hover { background: #f8fafc; }
+  .prow.active { background: #eff6ff; border-left: 3px solid var(--accent); }
+  .prow .t { font-weight: 600; font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
+  .prow .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .detail { padding: 18px 22px; max-height: calc(100vh - 140px); overflow-y: auto; }
+
+  /* 详情通用 */
+  .dhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .dhead h3 { font-size: 17px; }
+  .tag { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+  .tag.warning { background: #fef3c7; color: #b45309; }
+  .tag.medium { background: #ffedd5; color: #c2410c; }
+  .tag.high { background: #fee2e2; color: #b91c1c; }
+  .tag.critical { background: #7f1d1d; color: #fff; }
+  .tag.okk { background: #f0fdf4; color: #16a34a; }
+  .tag.llm-agreement { background: #dcfce7; color: #15803d; }
+  .tag.llm-complementary { background: #dbeafe; color: #1d4ed8; }
+  .tag.llm-conflict { background: #fee2e2; color: #b91c1c; }
+  .tag.llm-unavailable { background: #f3f4f6; color: #6b7280; }
+  .conf { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .cause { margin-top: 14px; padding: 14px 16px; background: #fffbeb; border: 1px solid #fde68a;
+           border-radius: 8px; font-size: 15px; line-height: 1.6; }
+  .cause b { color: #92400e; }
+  .sect { margin-top: 16px; }
+  .sect h4 { font-size: 13px; color: var(--muted); margin-bottom: 8px; font-weight: 600; }
+  .sect ul { list-style: none; }
+  .sect li { padding: 6px 0 6px 24px; font-size: 13px; line-height: 1.55; position: relative;
+             border-bottom: 1px dashed var(--line); }
+  .sect li:last-child { border-bottom: none; }
+  .sect.ev li::before { content: "▸"; position: absolute; left: 6px; color: var(--accent); }
+  .sect.ex li::before { content: "✗"; position: absolute; left: 6px; color: var(--bad); }
+  .sect.rec li::before { content: "→"; position: absolute; left: 6px; color: var(--ok); }
+  table.m { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.m td { border: 1px solid var(--line); padding: 6px 10px; word-break: break-all; }
+  table.m td:first-child { background: #f8fafc; width: 40%; color: var(--muted); }
+  .llm { margin-top: 16px; padding: 14px 16px; background: #f0fdf4; border: 1px solid #bbf7d0;
+         border-radius: 8px; font-size: 13px; line-height: 1.6; }
+  .llm.off { background: #f8fafc; border-color: var(--line); color: var(--muted); }
+  .llm .exp { margin-top: 8px; white-space: pre-line; }
+  .llm .meta { font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .foot { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+
+  @media (max-width: 900px) {
+    aside { position: static; width: auto; }
+    nav { display: flex; flex-wrap: wrap; }
+    .ngroup { display: none; }
+    main { margin-left: 0; }
+    .cards { grid-template-columns: repeat(2, 1fr); }
+    .layout { grid-template-columns: 1fr; }
+    .dgrid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo">osmedic <b>观测台</b></div>
+  <div class="live on" id="liveLbl" onclick="toggleLive()">
+    <span class="dot"></span>实时监测<span class="lstate">开</span>
+  </div>
+  <nav id="nav"></nav>
+  <div class="side-foot"><div id="curRep">当前报告：—</div>
+    快照+实时模式 · 前端为接口契约纯消费者</div>
+</aside>
+<main id="main"></main>
+
+<script>
+const SCENES = [
+  { id: "syscall", no: "场景 01", name: "系统调用",
+    desc: "高频调用 / 慢调用 / 错误风暴三类系统调用异常",
+    types: ["SYSCALL_HOTSPOT", "SYSCALL_SLOW", "SYSCALL_ERROR_STORM"] },
+  { id: "cpu", no: "场景 02", name: "CPU",
+    desc: "CPU 占用持续超阈与调度延迟",
+    types: ["CPU_HOG", "SCHED_DELAY", "CPU_THREAD_CONTENTION"] },
+  { id: "io", no: "场景 03", name: "I/O",
+    desc: "块层 I/O 延迟抖动与 AIO 完成等待",
+    types: ["IO_JITTER", "AIO_COMPLETION_WAIT"] },
+  { id: "mem", no: "场景 04", name: "内存",
+    desc: "内存压力与 OOM 击杀",
+    types: ["MEM_PRESSURE", "OOM_KILL"] },
+  { id: "lock", no: "场景 05", name: "锁",
+    desc: "futex 锁竞争与睡眠等待",
+    types: ["LOCK_CONTENTION"] },
+  { id: "net", no: "场景 06", name: "网络",
+    desc: "UDP 请求-响应与 TCP 建连延迟",
+    types: ["NET_LATENCY"] },
+];
+const NAV = [
+  { group: "观测", items: [{ page: "overview", label: "总览" }] },
+  { group: "场景", items: SCENES.map(sc => ({ page: sc.id, label: sc.name })) },
+  { group: "分析", items: [
+    { page: "alerts", label: "告警" },
+    { page: "rootcause", label: "根因分析" },
+    { page: "report", label: "诊断报告" },
+    { page: "tests", label: "测试报告" },
+  ] },
+];
+const SEV_RANK = { critical: 3, high: 2, medium: 1, warning: 0 };
+const SEV_COLORS = { critical: "#7f1d1d", high: "#dc2626",
+                     medium: "#ea580c", warning: "#d97706" };
+const SCENE_COLORS = { syscall: "#7c3aed", cpu: "#dc2626", io: "#0891b2",
+                       mem: "#d97706", lock: "#db2777", net: "#16a34a" };
+const SCENE_TOTAL_COLOR = "#2563eb";
+/* 判定规则的触发逻辑说明（与 analysis/rules/*.conf 注释、开发指南对齐） */
+const SCENE_RULES_PROSE = {
+  syscall: "双层判定：C 检测器 1s 窗初筛（频率 ≥1000/s 且 ≥基线×10 且进入 Top-N；单次均值 >10ms 且 ≥20 样本，排除预期等待调用；每窗 ≥50 次且错误占比 ≥30%，排除内核重启码），引擎 10s 窗裁决持续性。",
+  cpu: "双层判定：C 检测器 1s 窗初筛（单核 >80% 持续 10s，/proc 差值口径；runqlat P99 > 基线×5 且 ≥20 样本，稀疏进程跨窗累积；线程竞争 = futex+切换速率合取），引擎 10s 窗裁决连续性。",
+  io: "平均量阈值（规模无关）+ 尾延迟占比双口径：下发→完成均值、入队→下发均值独立判定；超阈样本占比抓重尾分布的尾延迟（平均值抓不住）；小样本不判定，防误报。",
+  mem: "双层判定：C 检测器 1s 窗初筛（缺页率 > 基线×5，默认阈值 5000 次/s），引擎 10s 窗裁决持续性；OOM_KILL 为点事件，不受持续性过滤。已知缺口：回收压力（vmscan/kswapd）未观测。",
+  lock: "合取触发 + 排除器：并发等待线程数与累计等待同时超阈才触发；排除周期性睡眠（timeout 占比）与调度延迟主导（off-CPU 一致率）；waiter_count 机器无关，判定权重最高。",
+  net: "平均延迟阈值（规模无关，环回标定）：请求-响应平均延迟超阈且样本数足够，连续多窗触发；不用总量阈值（会随请求数线性膨胀导致高频基线误报）。",
+};
+/* conf 参数键 → 展示名 */
+const RULE_LABELS = {
+  window_seconds: "判定窗口（秒）",
+  consecutive_windows: "持续窗口数（连续触发才裁决）",
+  waiter_count: "并发等待线程数下限",
+  wait_total_ms: "累计等待阈值（ms）",
+  timeout_ratio_max: "timeout 占比上限（排除周期性睡眠）",
+  offcpu_wait_ratio_min: "off-CPU 一致率下限（排除调度延迟主导）",
+  stack_valid_ratio_min: "栈有效率下限",
+  io_min_samples: "最小完成样本数",
+  service_avg_ms: "服务段均值阈值（ms）",
+  queue_avg_ms: "排队段均值阈值（ms）",
+  queue_min_samples: "排队最小配对样本数",
+  aio_min_samples: "AIO 最小样本数",
+  aio_reap_avg_ms: "AIO 取回均值阈值（ms）",
+  over_ratio: "超阈样本占比阈值（尾延迟口径）",
+  request_count: "最小请求数",
+  latency_avg_ms: "平均延迟阈值（ms）",
+};
+let CURRENT = null;
+let REPORT_NAME = "";
+let REPORTS = [];
+let RULES = null;                          // /api/rules 缓存
+const ALL_CACHE = { key: "", items: [] };   // 全部报告 JSON 缓存（历史诊断/测试页用）
+
+/* ── 实时监测：轮询 + 趋势积累 ── */
+let LIVE = true;
+let liveTimer = null;
+let lastKey = "";
+const HISTORY = [];   // 每份新报告一个点：{t, total, per:{场景id:计数}}
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const anomalies = () => (CURRENT && CURRENT.anomalies) || [];
+const sceneOf = a => SCENES.find(sc => sc.types.includes(a.type));
+const procOf = a => (a.related_objects || []).find(o => o.kind === "process") || {};
+const fmtVal = v => typeof v === "object" ? JSON.stringify(v) : String(v);
+const winText = () => CURRENT
+  ? "观测窗口 " + (CURRENT.window?.start ?? "?") + " ~ " + (CURRENT.window?.end ?? "?") : "";
+const procText = a => {
+  const p = procOf(a);
+  return esc(p.comm || "?") + "（pid " + esc(p.pid ?? a.key_metrics?.pid ?? a.key_metrics?.top_pid ?? "?") + "）";
+};
+const sortedIdx = A => A.map((a, i) => ({ a, i }))
+  .sort((x, y) => ((SEV_RANK[y.a.severity] ?? -1) - (SEV_RANK[x.a.severity] ?? -1))
+                  || ((y.a.confidence ?? 0) - (x.a.confidence ?? 0)))
+  .map(x => x.i);
+const curPage = () => (location.hash || "#/overview").slice(2).split("/")[0] || "overview";
+const isScenePage = () => SCENES.some(s => s.id === curPage());
+
+/* 惰性加载：规则包（/api/rules）与全部报告 JSON（历史诊断/测试页用） */
+async function ensureRules() {
+  if (RULES) return RULES;
+  try {
+    const res = await fetch("/api/rules");
+    RULES = (await res.json()).rules || {};
+  } catch (e) { RULES = {}; }
+  return RULES;
+}
+
+async function ensureAllReports() {
+  const res = await fetch("/api/reports");
+  const data = await res.json();
+  const reports = data.reports || [];
+  const key = reports.map(r => r.name + "@" + (r.mtime_epoch ?? r.mtime)).join("|");
+  if (key === ALL_CACHE.key) return ALL_CACHE.items;
+  const items = await Promise.all(reports.map(async r => {
+    const res2 = await fetch("/api/report?name=" + encodeURIComponent(r.name));
+    return { name: r.name, mtime: r.mtime, data: await res2.json() };
+  }));
+  ALL_CACHE.key = key;
+  ALL_CACHE.items = items;
+  return items;
+}
+
+function ph(title, sub) {
+  return `<div class="ph"><h2>${title}</h2><span class="sub">${sub || ""}</span>
+          <span class="win">${esc(winText())}</span></div>`;
+}
+
+function noData() {
+  return ph("osmedic", "") +
+    `<div class="panel"><div class="empty">暂无报告数据<br>
+     请将 report.py 的输出（*.report.json）放入 web/reports/ 后刷新</div></div>`;
+}
+
+/* ── 导航栏 ── */
+function renderNav(page) {
+  const A = anomalies();
+  document.getElementById("nav").innerHTML = NAV.map(g =>
+    `<div class="ngroup">${g.group}</div>` +
+    g.items.map(it => {
+      const sc = SCENES.find(s => s.id === it.page);
+      const n = sc ? A.filter(a => sc.types.includes(a.type)).length : 0;
+      const badge = sc && n ? `<span class="badge">${n}</span>` : "";
+      const cls = page === it.page ? " class=\"active\"" : "";
+      return `<a href="#/${it.page}"${cls}>${it.label}${badge}</a>`;
+    }).join("")
+  ).join("");
+}
+
+/* ── 环状图（零依赖 SVG） ── */
+function donutSvg(items, centerBig, centerSmall) {
+  const R = 52, C = 2 * Math.PI * R;
+  const total = items.reduce((s, x) => s + x.value, 0);
+  let arcs = "";
+  if (!total) {
+    arcs = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="#16a34a" stroke-width="20"
+             stroke-dasharray="${C}" transform="rotate(-90 70 70)" opacity="0.25"/>`;
+  } else {
+    let off = 0;
+    items.forEach(it => {
+      if (!it.value) return;
+      const len = C * it.value / total;
+      arcs += `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${it.color}"
+                stroke-width="20" stroke-dasharray="${len} ${C - len}"
+                stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`;
+      off += len;
+    });
+  }
+  return `<svg viewBox="0 0 140 140" class="dsvg">${arcs}
+    <text x="70" y="66" text-anchor="middle" font-size="24" font-weight="700"
+      fill="#1f2937">${centerBig}</text>
+    <text x="70" y="86" text-anchor="middle" font-size="10" fill="#6b7280">${centerSmall}</text></svg>`;
+}
+
+function donutPanel(title, items, big, small) {
+  const leg = items.map(it =>
+    `<div class="li ${it.value ? "" : "zero"}">
+       <span class="sw" style="background:${it.value ? it.color : "#cbd5e1"}"></span>
+       ${esc(it.label)}<span class="n">${it.value}</span></div>`).join("");
+  return `<div class="panel"><h3>${title}</h3>
+    <div class="donut-flex">${donutSvg(items, big, small)}<div class="dleg">${leg}</div></div></div>`;
+}
+
+/* ── 趋势折线图（零依赖 SVG，每点 = 一份新报告） ── */
+function trendSvg() {
+  const W = 880, H = 190, L = 36, R = 10, T = 12, B = 26;
+  const n = HISTORY.length;
+  if (!n) return "";
+  const maxV = Math.max(1, ...HISTORY.map(h => h.total));
+  const x = i => n === 1 ? (L + R) / 2 : L + (W - L - R) * i / (n - 1);
+  const y = v => H - B - (H - B - T) * v / maxV;
+  let grid = "";
+  const ys = maxV > 2 ? [0, Math.round(maxV / 2), maxV] : [0, maxV];
+  ys.forEach(v => {
+    grid += `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="#e5e7eb"/>
+             <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="10"
+               fill="#6b7280">${v}</text>`;
+  });
+  let paths = "";
+  const mk = (get, color, w) => {
+    const pts = HISTORY.map((h, i) => `${x(i)},${y(get(h))}`).join(" ");
+    paths += `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${w}"/>`;
+  };
+  SCENES.forEach(sc => mk(h => h.per[sc.id] || 0, SCENE_COLORS[sc.id], 1.5));
+  mk(h => h.total, SCENE_TOTAL_COLOR, 2.5);
+  let dots = "";
+  if (n <= 12) {
+    HISTORY.forEach((h, i) => {
+      dots += `<circle cx="${x(i)}" cy="${y(h.total)}" r="3" fill="${SCENE_TOTAL_COLOR}"/>`;
+    });
+  }
+  let xl = "";
+  if (n === 1) xl = xLabel(0);
+  else [0, Math.floor((n - 1) / 2), n - 1].forEach(i => xl += xLabel(i));
+  function xLabel(i) {
+    return `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="10"
+      fill="#6b7280">${HISTORY[i].t}</text>`;
+  }
+  const last = HISTORY[n - 1];
+  const leg = `<div class="tleg"><span><i style="background:${SCENE_TOTAL_COLOR}"></i>总数 ${last.total}</span>` +
+    SCENES.map(sc => `<span><i style="background:${SCENE_COLORS[sc.id]}"></i>${sc.name} ${last.per[sc.id] || 0}</span>`).join("") +
+    `</div>`;
+  return `<div class="trendbox"><svg viewBox="0 0 ${W} ${H}" style="width:100%">${grid}${paths}${dots}${xl}</svg>${leg}</div>`;
+}
+
+/* ── 总览 ── */
+function renderOverview() {
+  if (!CURRENT) { document.getElementById("main").innerHTML = noData(); return; }
+  const A = anomalies();
+  const cnt = s => A.filter(a => a.severity === s).length;
+  const cards = SCENES.map(sc => {
+    const n = A.filter(a => sc.types.includes(a.type)).length;
+    return `<a class="card ${n ? "bad" : "ok"}" href="#/${sc.id}">
+      ${n ? `<span class="count">${n}</span>` : ""}
+      <div class="no">${sc.no}</div><div class="name">${sc.name}</div>
+      <div class="state">${n ? n + " 条异常" : "正常"}</div></a>`;
+  }).join("");
+  const sevItems = Object.keys(SEV_COLORS).map(s =>
+    ({ label: s, value: cnt(s), color: SEV_COLORS[s] }));
+  const scnItems = SCENES.map(sc => ({
+    label: sc.no + " " + sc.name,
+    value: A.filter(a => sc.types.includes(a.type)).length,
+    color: SCENE_COLORS[sc.id] }));
+  const top = sortedIdx(A).slice(0, 5).map(i => rowHtml(A[i], i)).join("");
+  const liveSub = LIVE
+    ? '<b>实时监测中</b>（每 3 秒轮询，新窗口自动跟进）'
+    : '实时已暂停（点击左侧「实时监测」恢复）';
+  const trend = HISTORY.length >= 2 ? trendSvg()
+    : `<div class="empty" style="padding:26px">趋势随新报告积累（每个观测窗口一个点）<br>
+       VM 上运行 web/monitor.sh 后，此处实时滚动</div>`;
+  document.getElementById("main").innerHTML =
+    ph("总览", liveSub) +
+    `<div class="stats">
+       <div class="stat">异常总数<b>${A.length}</b></div>
+       <div class="stat ${cnt("critical") ? "bad" : ""}">critical<b>${cnt("critical")}</b></div>
+       <div class="stat ${cnt("high") ? "bad" : ""}">high<b>${cnt("high")}</b></div>
+       <div class="stat">medium<b>${cnt("medium")}</b></div>
+       <div class="stat">warning<b>${cnt("warning")}</b></div>
+       <div class="stat">当前报告<b style="font-size:12px">${esc(REPORT_NAME)}</b></div>
+     </div>
+     <div class="cards">${cards}</div>
+     <div class="panel" style="margin-top:16px">
+       <h3>实时趋势<span class="r">最近 ${HISTORY.length} 个窗口 · 七条线（总数 + 六场景）</span></h3>
+       ${trend}
+     </div>
+     <div class="dgrid">
+       ${donutPanel("按严重度分布", sevItems, A.length, A.length ? "条异常" : "全部正常")}
+       ${donutPanel("按场景分布", scnItems, A.length, A.length ? "条异常" : "全部正常")}
+       <div class="panel"><h3>最新告警（点击查看诊断报告）</h3>
+         ${top || `<div class="empty">观测窗口内无异常<br>（六场景全部正常）</div>`}
+       </div>
+     </div>`;
+}
+
+/* ── 告警行（总览 / 告警页共用） ── */
+function rowHtml(a, i) {
+  const conf = Math.round((a.confidence ?? 0) * 100);
+  const sc = sceneOf(a);
+  return `<div class="trow" onclick="location.hash='#/report/${i}'">
+    <span class="tag ${esc(a.severity)}">${esc(a.severity)}</span>
+    <div class="tp"><div class="ty">${esc(a.type)}</div>
+      <div class="pr">${procText(a)}</div></div>
+    <span class="scn">${sc ? esc(sc.no + " " + sc.name) : ""}</span>
+    <div class="confwrap"><div class="bar"><i style="width:${conf}%"></i></div><span>${conf}%</span></div>
+  </div>`;
+}
+
+/* ── 场景页：异常卡片 + 判定规则 + 历史诊断（无异常也不空着） ── */
+function renderScene(id) {
+  if (!CURRENT) { document.getElementById("main").innerHTML = noData(); return; }
+  const sc = SCENES.find(s => s.id === id);
+  const list = anomalies().map((a, i) => ({ a, i }))
+    .filter(x => sc.types.includes(x.a.type));
+  const compare = list.length > 1 ? compareTable(list) : "";
+  const statusHtml = list.length
+    ? compare + list.map(x => acardHtml(x.a, x.i)).join("")
+    : `<div class="panel"><div class="empty">
+         <span class="tag okk">正常</span><br><br>${esc(sc.desc)}<br>
+         观测窗口内未触发异常 —— 判定规则与历史诊断见下方</div></div>`;
+  const dataKey = ALL_CACHE.key;
+  document.getElementById("main").innerHTML =
+    ph(sc.no + " · " + sc.name, esc(sc.desc)) + statusHtml +
+    `<div class="rgrid">${rulesPanel(sc)}${historyPanel(sc)}</div>`;
+  if (!RULES) ensureRules().then(() => { if (isScenePage()) route(); });
+  ensureAllReports().then(() => {
+    if (isScenePage() && ALL_CACHE.key !== dataKey) route();
+  });
+}
+
+/* 判定规则面板：触发逻辑说明 + analysis/rules/<scene>.conf 实时参数 */
+function rulesPanel(sc) {
+  let rows;
+  if (!RULES) {
+    rows = `<div class="empty" style="padding:20px">规则包加载中…</div>`;
+  } else {
+    const conf = RULES[sc.id] || {};
+    const keys = Object.keys(conf);
+    rows = !keys.length
+      ? `<div class="empty" style="padding:20px">未读取到 analysis/rules/${esc(sc.id)}.conf</div>`
+      : `<table class="m">${keys.map(k =>
+          `<tr><td>${esc(RULE_LABELS[k] || k)}</td><td>${esc(fmtVal(conf[k]))}</td></tr>`).join("")}</table>`;
+  }
+  return `<div class="panel"><h3>判定规则<span class="r">analysis/rules/${esc(sc.id)}.conf</span></h3>
+    <div class="detail" style="max-height:none;overflow:visible">
+    <div class="cause" style="background:#f0fdf4;border-color:#bbf7d0">
+      <b style="color:#15803d">触发逻辑：</b>${esc(SCENE_RULES_PROSE[sc.id])}</div>
+    ${rows}
+    <div class="foot">置信度 = 证据覆盖率（加分制），与 severity 分离；报告给「疑似根因」，症状 ≠ 因果。</div>
+    </div></div>`;
+}
+
+/* 历史诊断面板：数据目录内全部报告中该场景的异常记录 */
+function historyPanel(sc) {
+  let body;
+  if (!ALL_CACHE.items.length) {
+    body = `<div class="empty" style="padding:20px">历史报告加载中…</div>`;
+  } else {
+    const hits = ALL_CACHE.items.filter(it =>
+      (it.data.anomalies || []).some(a => sc.types.includes(a.type)));
+    if (!hits.length) {
+      body = `<div class="empty" style="padding:20px">
+        历史报告（${ALL_CACHE.items.length} 份）中该场景均无异常记录</div>`;
+    } else {
+      body = hits.map(it => {
+        const A = (it.data.anomalies || []).filter(a => sc.types.includes(a.type));
+        const types = [...new Set(A.map(a => a.type))].map(t =>
+          t + " ×" + A.filter(a => a.type === t).length).join(" · ");
+        const p = procOf(A[0]);
+        const cur = it.name === REPORT_NAME ? ` <span class="tag okk">当前</span>` : "";
+        return `<div class="prow" onclick="pickReport('${esc(it.name)}', '#/${sc.id}')">
+          <div class="t">${esc(it.name)}${cur}</div>
+          <div class="sub">${esc(it.mtime)} · ${esc(types)}${p.comm ? " · " + esc(p.comm) : ""}</div>
+        </div>`;
+      }).join("");
+    }
+  }
+  return `<div class="panel"><h3>历史诊断<span class="r">数据目录内全部报告，点击载入</span></h3>
+    <div style="max-height:420px;overflow-y:auto">${body}</div></div>`;
+}
+
+/* 同场景多异常对比表（列 = 关键指标并集） */
+function compareTable(list) {
+  const keys = [];
+  list.forEach(x => Object.keys(x.a.key_metrics || {}).forEach(k => {
+    if (!keys.includes(k)) keys.push(k);
+  }));
+  const cols = keys.slice(0, 8);
+  const head = `<tr><th>进程</th>${cols.map(k => `<th>${esc(k)}</th>`).join("")}</tr>`;
+  const body = list.map(x => {
+    const p = procOf(x.a);
+    return `<tr onclick="location.hash='#/report/${x.i}'">
+      <td><b>${esc(p.comm || "?")}</b>（${esc(p.pid ?? "?")}）</td>
+      ${cols.map(k => `<td>${esc(fmtVal((x.a.key_metrics || {})[k] ?? "—"))}</td>`).join("")}
+    </tr>`;
+  }).join("");
+  return `<div class="panel" style="margin-bottom:12px">
+    <h3>同场景对比<span class="r">点击行查看诊断报告</span></h3>
+    <div class="tblwrap"><table class="tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+  </div>`;
+}
+
+function acardHtml(a, i) {
+  const conf = Math.round((a.confidence ?? 0) * 100);
+  const kvs = Object.entries(a.key_metrics || {}).map(([k, v]) =>
+    `<div class="kv"><span>${esc(k)}</span><b>${esc(fmtVal(v))}</b></div>`).join("");
+  return `<div class="acard">
+    <div class="head"><h4>${esc(a.type)}</h4>
+      <span class="tag ${esc(a.severity)}">${esc(a.severity)}</span>
+      <span class="conf">置信度 ${conf}%（证据覆盖率）</span></div>
+    <div class="proc">进程 ${procText(a)}</div>
+    <div class="kvs">${kvs}</div>
+    <div class="cause"><b>疑似根因：</b>${esc(a.suspected_root_cause)}</div>
+    <div class="links"><a href="#/report/${i}">查看诊断报告 →</a>
+      <a href="#/rootcause/${i}">根因分析 →</a></div>
+  </div>`;
+}
+
+/* ── 告警页（指标总表） ── */
+function renderAlerts() {
+  if (!CURRENT) { document.getElementById("main").innerHTML = noData(); return; }
+  const A = anomalies();
+  const cnt = s => A.filter(a => a.severity === s).length;
+  const rows = sortedIdx(A).map(i => {
+    const a = A[i], sc = sceneOf(a), p = procOf(a);
+    const conf = Math.round((a.confidence ?? 0) * 100);
+    const mets = Object.entries(a.key_metrics || {}).slice(0, 3)
+      .map(([k, v]) => `${k} = ${fmtVal(v)}`).join(" · ");
+    return `<tr onclick="location.hash='#/report/${i}'">
+      <td><span class="tag ${esc(a.severity)}">${esc(a.severity)}</span></td>
+      <td>${sc ? esc(sc.no + " " + sc.name) : ""}</td>
+      <td><b>${esc(a.type)}</b></td>
+      <td>${esc(p.comm || "?")}</td>
+      <td>${esc(p.pid ?? a.key_metrics?.pid ?? "?")}</td>
+      <td>${conf}%</td>
+      <td class="met">${esc(mets)}</td></tr>`;
+  }).join("");
+  document.getElementById("main").innerHTML =
+    ph("告警", "全部异常按严重度排序 · 点击行查看诊断报告") +
+    `<div class="stats">
+       <div class="stat">异常总数<b>${A.length}</b></div>
+       <div class="stat ${cnt("critical") ? "bad" : ""}">critical<b>${cnt("critical")}</b></div>
+       <div class="stat ${cnt("high") ? "bad" : ""}">high<b>${cnt("high")}</b></div>
+       <div class="stat">medium<b>${cnt("medium")}</b></div>
+       <div class="stat">warning<b>${cnt("warning")}</b></div>
+     </div>
+     <div class="panel"><div class="tblwrap"><table class="tbl">
+       <thead><tr><th>严重度</th><th>场景</th><th>类型</th><th>进程</th><th>PID</th>
+         <th>置信度</th><th>关键指标（前 3 项）</th></tr></thead>
+       <tbody>${rows || `<tr><td colspan="7"><div class="empty">
+         观测窗口内无异常（六场景全部正常）</div></td></tr>`}</tbody>
+     </table></div></div>`;
+}
+
+/* ── 双栏选择列表（根因分析 / 诊断报告共用） ── */
+function prowHtml(a, i, active, page) {
+  return `<div class="prow ${i === active ? "active" : ""}"
+    onclick="location.hash='#/${page}/${i}'">
+    <div class="t"><span class="tag ${esc(a.severity)}">${esc(a.severity)}</span>${esc(a.type)}</div>
+    <div class="sub">${procText(a)}</div>
+  </div>`;
+}
+
+/* ── 根因分析页 ── */
+function renderRootcause(sel) {
+  if (!CURRENT) { document.getElementById("main").innerHTML = noData(); return; }
+  const A = anomalies();
+  if (!A.length) {
+    document.getElementById("main").innerHTML = ph("根因分析", "根因 · 证据链 · 已排除项") +
+      `<div class="panel"><div class="empty">观测窗口内无异常<br>（六场景全部正常，无根因可分析）</div></div>`;
+    return;
+  }
+  sel = Math.min(Math.max(sel, 0), A.length - 1);
+  document.getElementById("main").innerHTML =
+    ph("根因分析", "根因 · 证据链 · 已排除项") +
+    `<div class="layout">
+       <div class="panel"><h3>异常列表（${A.length}）</h3>
+         <div class="picker">${A.map((a, i) => prowHtml(a, i, sel, "rootcause")).join("")}</div></div>
+       <div class="panel"><h3>根因分析</h3>
+         <div class="detail">${rcDetail(A[sel])}</div></div>
+     </div>`;
+}
+
+function rcDetail(a) {
+  const conf = Math.round((a.confidence ?? 0) * 100);
+  const ev = (a.evidence_chain || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const ex = (a.excluded_causes || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const miss = (a.missing_evidence || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const llm = a.llm_review;
+  let llmHtml;
+  if (!llm) {
+    llmHtml = `<div class="llm off">大模型复核未启用（报告生成未加 --llm；规则引擎结论独立成立）</div>`;
+  } else if (llm.status === "unavailable") {
+    llmHtml = `<div class="llm off">大模型复核不可用（${esc(llm.reason)}）——已降级，规则结论不受影响</div>`;
+  } else {
+    const label = { agreement: "LLM 认同根因", complementary: "LLM 补充视角",
+                    conflict: "LLM 存疑（仅记录，不改结论）" }[llm.status] || llm.status;
+    llmHtml = `<div class="llm"><span class="tag llm-${esc(llm.status)}">${label}</span>
+      <div class="meta">模型：${esc(llm.model)} · 完整解读见「诊断报告」页 · 规则引擎结论永不被覆盖</div></div>`;
+  }
+  return `
+    <div class="dhead"><h3>${esc(a.type)}</h3>
+      <span class="tag ${esc(a.severity)}">${esc(a.severity)}</span>
+      <span class="conf">置信度 ${conf}%（证据覆盖率，非正确概率）</span></div>
+    <div class="cause"><b>疑似根因：</b>${esc(a.suspected_root_cause)}</div>
+    <div class="sect"><h4>证据链（每条可核查）</h4><ul class="ev">${ev}</ul></div>
+    <div class="sect"><h4>已排除的替代解释</h4><ul class="ex">${ex}</ul></div>
+    ${miss ? `<div class="sect"><h4>尚缺的证据（诚实边界）</h4><ul class="ev">${miss}</ul></div>` : ""}
+    ${llmHtml}`;
+}
+
+/* ── 诊断报告页（契约 §四 七字段完整呈现） ── */
+function renderReport(sel) {
+  if (!CURRENT) { document.getElementById("main").innerHTML = noData(); return; }
+  const A = anomalies();
+  if (!A.length) {
+    document.getElementById("main").innerHTML = ph("诊断报告", "契约 §四 七字段") +
+      `<div class="panel"><div class="empty">观测窗口内无异常<br>（六场景全部正常，无报告可展示）</div></div>`;
+    return;
+  }
+  sel = Math.min(Math.max(sel, 0), A.length - 1);
+  document.getElementById("main").innerHTML =
+    ph("诊断报告", "契约 §四 七字段 · LLM 复核 · 数据质量") +
+    `<div class="layout">
+       <div class="panel"><h3>异常列表（${A.length}）</h3>
+         <div class="picker">${A.map((a, i) => prowHtml(a, i, sel, "report")).join("")}</div></div>
+       <div class="panel"><h3>报告正文</h3>
+         <div class="detail">${reportDetail(A[sel], sel)}</div></div>
+     </div>`;
+}
+
+function reportDetail(a, sel) {
+  const conf = Math.round((a.confidence ?? 0) * 100);
+  const metrics = Object.entries(a.key_metrics || {}).map(([k, v]) =>
+    `<tr><td>${esc(k)}</td><td>${esc(fmtVal(v))}</td></tr>`).join("");
+  const ev = (a.evidence_chain || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const ex = (a.excluded_causes || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const rec = (a.recommendation || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const miss = (a.missing_evidence || []).map(e => `<li>${esc(e)}</li>`).join("");
+  const dq = a.data_quality || {};
+  const llm = a.llm_review;
+  let llmHtml;
+  if (!llm) {
+    llmHtml = `<div class="llm off">大模型复核未启用（报告生成未加 --llm；规则引擎结论独立成立）</div>`;
+  } else if (llm.status === "unavailable") {
+    llmHtml = `<div class="llm off">大模型复核不可用（${esc(llm.reason)}）——已降级，规则结论不受影响</div>`;
+  } else {
+    const label = { agreement: "LLM 认同根因", complementary: "LLM 补充视角",
+                    conflict: "LLM 存疑（仅记录，不改结论）" }[llm.status] || llm.status;
+    llmHtml = `<div class="llm"><span class="tag llm-${esc(llm.status)}">${label}</span>
+      <div class="exp">${esc(llm.explanation)}</div>
+      <div class="meta">模型：${esc(llm.model)} · 模型文本未经人工验证 · 规则引擎结论永不被覆盖</div></div>`;
+  }
+  return `
+    <div class="dhead"><h3>${esc(a.type)}</h3>
+      <span class="tag ${esc(a.severity)}">${esc(a.severity)}</span>
+      <span class="conf">置信度 ${conf}%（证据覆盖率，非正确概率）</span></div>
+    <div class="cause"><b>疑似根因：</b>${esc(a.suspected_root_cause)}</div>
+    ${llmHtml}
+    <div class="sect"><h4>证据链（每条可核查）</h4><ul class="ev">${ev}</ul></div>
+    <div class="sect"><h4>已排除的替代解释</h4><ul class="ex">${ex}</ul></div>
+    <div class="sect"><h4>关键指标</h4><table class="m">${metrics}</table></div>
+    <div class="sect"><h4>处置建议</h4><ul class="rec">${rec}</ul></div>
+    ${miss ? `<div class="sect"><h4>尚缺的证据（诚实边界）</h4><ul class="ev">${miss}</ul></div>` : ""}
+    <div class="foot">采集完整性：${dq.complete ? "完整" : "存在缺口"}${dq.ringbuf_dropped != null ? " · ringbuf 丢弃 " + dq.ringbuf_dropped : ""}${dq.note ? " · " + esc(dq.note) : ""}</div>
+    <div style="margin-top:14px;font-size:12.5px">
+      <a href="#/rootcause/${sel}">根因分析视角 →</a></div>`;
+}
+
+/* ── 测试报告页：数据目录内全部报告，点击卡片切换 ── */
+function renderTests() {
+  const dataKey = ALL_CACHE.key;
+  let cards;
+  if (!ALL_CACHE.items.length) {
+    cards = `<div class="empty" style="grid-column:1/-1">报告清单加载中…</div>`;
+  } else {
+    cards = ALL_CACHE.items.map(it => {
+      const A = it.data.anomalies || [];
+      const cnt = s => A.filter(a => a.severity === s).length;
+      const sevChips = ["critical", "high", "medium", "warning"].filter(s => cnt(s))
+        .map(s => `<span class="tag ${s}">${s} ${cnt(s)}</span>`).join("");
+      const scnTags = SCENES.filter(sc => A.some(a => sc.types.includes(a.type)))
+        .map(sc => sc.no + " " + sc.name).join(" · ");
+      const cur = it.name === REPORT_NAME;
+      return `<div class="tcard ${cur ? "cur" : ""}"
+        onclick="pickReport('${esc(it.name)}')">
+        <div class="tname">${esc(it.name)}${cur ? ` <span class="tag okk">当前</span>` : ""}</div>
+        <div class="tsub">${esc(it.mtime)} · ${A.length} 条异常 · 点击载入</div>
+        <div class="tsev">${sevChips || `<span class="tag okk">无异常</span>`}</div>
+        <div class="tscn">${esc(scnTags || "六场景全部正常")}</div>
+      </div>`;
+    }).join("");
+  }
+  const hint = LIVE
+    ? "实时监测开启中：新报告出现会自动跟进（趋势随之滚动）。手动选择某份报告会暂停自动跟进。"
+    : "实时已暂停（手动选择过报告）。点击左侧「实时监测」可恢复自动跟进最新报告。";
+  document.getElementById("main").innerHTML =
+    ph("测试报告", "数据目录内全部诊断报告 · 点击卡片切换") +
+    `<div class="hint">${hint}</div><div class="tgrid">${cards}</div>`;
+  ensureAllReports().then(() => {
+    if (curPage() === "tests" && ALL_CACHE.key !== dataKey) route();
+  });
+}
+
+/* 手动选择报告：暂停实时自动跟进 → 载入 → 跳转目标页 */
+async function pickReport(name, target) {
+  if (LIVE) toggleLive();
+  await loadReport(name, true);
+  location.hash = target || "#/overview";
+  route();
+}
+
+/* ── 路由 ── */
+function route() {
+  const parts = (location.hash || "#/overview").slice(2).split("/");
+  const page = parts[0] || "overview";
+  const sel = parseInt(parts[1]);
+  renderNav(page);
+  if (page === "overview") renderOverview();
+  else if (SCENES.some(s => s.id === page)) renderScene(page);
+  else if (page === "alerts") renderAlerts();
+  else if (page === "rootcause") renderRootcause(isNaN(sel) ? 0 : sel);
+  else if (page === "report") renderReport(isNaN(sel) ? 0 : sel);
+  else if (page === "tests") renderTests();
+  else { location.hash = "#/overview"; return; }
+}
+
+/* ── 实时轮询 ── */
+function toggleLive() {
+  LIVE = !LIVE;
+  const el = document.getElementById("liveLbl");
+  el.classList.toggle("on", LIVE);
+  el.querySelector(".lstate").textContent = LIVE ? "开" : "停";
+  if (LIVE) startLive();
+  else if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+  route();
+}
+
+function startLive() {
+  if (liveTimer) return;
+  liveTimer = setInterval(poll, 3000);
+}
+
+async function poll() {
+  try {
+    const res = await fetch("/api/reports");
+    const data = await res.json();
+    REPORTS = data.reports || [];
+    if (!REPORTS.length) return;
+    const top = REPORTS[0];
+    const key = top.name + "@" + (top.mtime_epoch ?? top.mtime);
+    if (key === lastKey) return;
+    lastKey = key;
+    await loadReport(top.name);
+  } catch (e) { /* 网络抖动：跳过本轮，3 秒后重试 */ }
+}
+
+function pushHistory() {
+  const A = anomalies();
+  const per = {};
+  SCENES.forEach(sc => per[sc.id] = A.filter(a => sc.types.includes(a.type)).length);
+  HISTORY.push({ t: new Date().toTimeString().slice(0, 8), total: A.length, per });
+  if (HISTORY.length > 40) HISTORY.shift();
+}
+
+async function init() {
+  const res = await fetch("/api/reports");
+  const data = await res.json();
+  REPORTS = data.reports || [];
+  window.onhashchange = route;
+  if (REPORTS.length) await loadReport(REPORTS[0].name);
+  else route();
+  if (LIVE) startLive();
+}
+
+async function loadReport(name, skipHistory) {
+  const res = await fetch("/api/report?name=" + encodeURIComponent(name));
+  CURRENT = await res.json();
+  REPORT_NAME = name;
+  const meta = REPORTS.find(r => r.name === name);
+  if (meta) lastKey = name + "@" + (meta.mtime_epoch ?? meta.mtime);
+  const cur = document.getElementById("curRep");
+  if (cur) cur.textContent = "当前报告：" + name;
+  if (!skipHistory) pushHistory();
+  route();
+}
+
+init();
+</script>
+</body>
+</html>
