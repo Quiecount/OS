@@ -68,7 +68,6 @@ const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digi
 let state = { status: "idle", scenes: {}, incidents: [], events: 0 };
 let scope = "all";
 let view = "overview";
-let chartScene = "io";
 let selectedId;
 let rcSelected;
 let rpSelected;
@@ -102,8 +101,6 @@ function selectScope(key) {
   scope = key;
   view = "overview";
   if (key !== "all") {
-    chartScene = key;
-    byId("chart-scene").value = key;
     if (!isActive()) byId("capture-scene").value = key;
   } else if (!isActive()) {
     byId("capture-scene").value = "all";
@@ -124,9 +121,7 @@ function initControls() {
   const entries = Object.entries(sceneInfo);
   for (const [key, { name }] of entries) {
     capture.add(makeOption(key, name));
-    byId("chart-scene").add(makeOption(key, name));
   }
-  byId("chart-scene").value = chartScene;
 
   for (const [key, { name, code }] of [["all", { name: "诊断总览", code: "ALL" }], ...entries]) {
     const item = el("button", undefined, "nav-item");
@@ -272,25 +267,57 @@ async function loadDiagnosis(signature) {
   }
 }
 
+function initCharts() {
+  const grid = byId("charts-grid");
+  for (const [key, config] of Object.entries(sceneInfo)) {
+    const panel = el("section", undefined, "panel chart-panel");
+    const heading = el("div", undefined, "section-heading panel-inset");
+    const headingText = el("div");
+    headingText.append(el("h2", config.name));
+    const note = el("p", undefined);
+    note.id = "chart-note-" + key;
+    headingText.append(note);
+    heading.append(headingText);
+    const wrap = el("div", undefined, "chart-wrap");
+    const canvas = el("canvas");
+    canvas.id = "chart-" + key;
+    canvas.setAttribute("role", "img");
+    const empty = el("p", "等待采集记录。", "chart-empty");
+    empty.id = "chart-empty-" + key;
+    wrap.append(canvas, empty);
+    const legend = el("div", undefined, "legend panel-inset");
+    legend.id = "legend-" + key;
+    panel.append(heading, wrap, legend);
+    grid.append(panel);
+  }
+}
+
 function renderChart() {
-  const data = state.scenes[chartScene]?.timeline || [];
-  const config = sceneInfo[chartScene];
-  const definitions = chartScene === "io" ? [
+  for (const scene of Object.keys(sceneInfo)) {
+    drawSceneChart(scene);
+  }
+}
+
+function drawSceneChart(scene) {
+  const canvas = byId("chart-" + scene);
+  if (!canvas) return;
+  const data = state.scenes[scene]?.timeline || [];
+  const config = sceneInfo[scene];
+  const definitions = scene === "io" ? [
     ["service", "下发到完成", "#287653"],
     ["queue", "入队到下发", "#bd5e36"],
     ["aio", "AIO 取回等待", "#435fb7"],
-  ] : chartScene === "net" ? [
+  ] : scene === "net" ? [
     ["udp", "UDP 查询", "#435fb7"], ["tcp", "TCP 建连", "#287653"],
   ] : [["primary", config.label, "#287653"]];
   const series = definitions.filter(([key]) => data.some((item) => Number.isFinite(item[key])));
-  byId("chart-note").textContent = config.label + " · " + config.unit + " · 窗口内最大值";
-  byId("legend").replaceChildren(...series.map(([key, label]) => {
+  byId("chart-note-" + scene).textContent = config.label + " · " + config.unit + " · 窗口内最大值";
+  byId("legend-" + scene).replaceChildren(...series.map(([key, label]) => {
     const item = el("span");
     item.dataset.series = key;
     item.append(el("i"), document.createTextNode(label));
     return item;
   }));
-  const canvas = byId("chart");
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
@@ -298,7 +325,7 @@ function renderChart() {
   canvas.height = height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-  byId("chart-empty").hidden = Boolean(series.length);
+  byId("chart-empty-" + scene).hidden = Boolean(series.length);
   if (!series.length) return;
   const plot = { left: 52, top: 12, right: width - 15, bottom: height - 23 };
   const max = Math.max(...data.flatMap((row) => series.map(([key]) => (row[key] || 0) / config.divisor)), 0.001);
@@ -802,7 +829,7 @@ async function act(path, payload, contentType = "application/json") {
 }
 
 initControls();
-byId("chart-scene").addEventListener("change", (event) => { chartScene = event.target.value; renderChart(); });
+initCharts();
 byId("start").addEventListener("click", () => {
   const scene = byId("capture-scene").value;
   const duration = Number(byId("capture-duration").value);

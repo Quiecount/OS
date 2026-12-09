@@ -98,16 +98,9 @@
             </section>
           </div>
         </section>
-        <section class="chart-panel panel" aria-labelledby="chart-title">
-          <div class="section-heading panel-inset">
-            <div><h2 id="chart-title">指标趋势</h2><p id="chart-note"></p></div>
-            <select id="chart-scene" aria-label="趋势场景"></select>
-          </div>
-          <div class="chart-wrap">
-            <canvas id="chart" role="img" aria-label="采集窗口的指标趋势"></canvas>
-            <p id="chart-empty">等待采集记录。</p>
-          </div>
-          <div class="legend panel-inset" id="legend"></div>
+        <section class="charts-section" aria-labelledby="charts-title">
+          <div class="section-heading"><h2 id="charts-title">指标趋势</h2><span>六场景分窗曲线 · 窗口内最大值</span></div>
+          <div class="charts-grid" id="charts-grid"></div>
         </section>
         <div class="inspection">
           <section class="panel events" aria-labelledby="event-title">
