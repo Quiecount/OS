@@ -45,25 +45,13 @@
         <div class="session-line">
           <span id="session-note">采集和回放记录会显示在此处</span>
           <div class="session-actions">
-            <button class="text-action" id="replay" type="button">导入 JSONL</button>
+            <button class="line-btn primary" id="generate-diagnosis-overview" type="button" hidden>生成诊断报告</button>
+            <button class="line-btn" id="replay" type="button">导入 JSONL 回放</button>
             <input type="file" id="replay-file" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
-            <a class="text-action" id="export" href="/api/export" download hidden>下载记录</a>
-            <a class="text-action" id="export-report" href="/api/report" download hidden>下载规则报告 JSON</a>
+            <a class="line-btn" id="export" href="/api/export" download hidden>下载原始事件</a>
+            <a class="line-btn" id="export-report" href="/api/report" download hidden>下载规则报告</a>
           </div>
         </div>
-        <section id="diagnosis-panel" class="panel diagnosis-panel" aria-labelledby="diagnosis-title" hidden>
-          <div class="section-heading panel-inset">
-            <div>
-              <h2 id="diagnosis-title">辅助诊断报告</h2>
-              <p id="diagnosis-status" role="status" aria-live="polite"></p>
-            </div>
-            <div class="session-actions">
-              <button type="button" class="primary" id="generate-diagnosis">生成诊断报告</button>
-              <a class="text-action" id="download-diagnosis" href="/api/diagnosis?download=1" download hidden>下载报告</a>
-            </div>
-          </div>
-          <pre id="diagnosis-document" tabindex="0" aria-label="本次会话诊断报告" hidden></pre>
-        </section>
         <section class="overview" aria-labelledby="overview-title">
           <div class="section-heading"><h2 id="overview-title">场景状态</h2><span id="total">0 条事件 · 0 条告警</span></div>
           <div class="scene-grid" id="scene-cards"></div>
@@ -99,7 +87,7 @@
           </div>
         </section>
         <section class="charts-section" aria-labelledby="charts-title">
-          <div class="section-heading"><h2 id="charts-title">指标趋势</h2><span>六场景分窗曲线 · 窗口内最大值</span></div>
+          <div class="section-heading"><h2 id="charts-title">指标趋势</h2><span id="charts-hint">六场景分窗曲线 · 窗口内最大值</span></div>
           <div class="charts-grid" id="charts-grid"></div>
         </section>
         <div class="inspection">
@@ -146,6 +134,23 @@
             <div id="rp-detail" class="panel-inset analysis-body"></div>
           </section>
         </div>
+      </div>
+
+      <div id="view-ai" hidden>
+        <p class="event-empty" id="ai-hint" hidden>完成一次采集或回放后，点击「生成诊断报告」即可生成本次会话的 AI 诊断。</p>
+        <section id="diagnosis-panel" class="panel diagnosis-panel" aria-labelledby="diagnosis-title">
+          <div class="section-heading panel-inset">
+            <div>
+              <h2 id="diagnosis-title">辅助诊断报告</h2>
+              <p id="diagnosis-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="session-actions">
+              <button type="button" class="primary" id="generate-diagnosis">生成诊断报告</button>
+              <a class="text-action" id="download-diagnosis" href="/api/diagnosis?download=1" download hidden>下载报告</a>
+            </div>
+          </div>
+          <pre id="diagnosis-document" tabindex="0" aria-label="本次会话诊断报告" hidden></pre>
+        </section>
       </div>
     </main>
   </div>

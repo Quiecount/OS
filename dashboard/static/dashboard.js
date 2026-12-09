@@ -131,7 +131,7 @@ function initControls() {
     item.addEventListener("click", () => selectScope(key));
     byId("scene-nav").append(item);
   }
-  for (const [key, label, code] of [["alerts", "告警总表", "ALT"], ["rootcause", "根因分析", "RCA"], ["report", "诊断报告", "RPT"]]) {
+  for (const [key, label, code] of [["alerts", "告警总表", "ALT"], ["rootcause", "根因分析", "RCA"], ["report", "诊断报告", "RPT"], ["ai", "AI 诊断报告", "LLM"]]) {
     const item = el("button", undefined, "nav-item");
     item.type = "button";
     item.dataset.view = key;
@@ -157,10 +157,11 @@ const viewTitles = {
   alerts: ["告警总表", "全部告警按严重度排序 · 点击行进入根因分析"],
   rootcause: ["根因分析", "根因 · 证据链 · 已排除项 · 诚实边界"],
   report: ["诊断报告", "契约 §四 七字段完整呈现 · 数据质量"],
+  ai: ["AI 诊断报告", "会话级 LLM 会诊 · 三态复核 · 规则结论永不被覆盖"],
 };
 
 function render() {
-  for (const key of ["overview", "alerts", "rootcause", "report"]) {
+  for (const key of ["overview", "alerts", "rootcause", "report", "ai"]) {
     byId("view-" + key).hidden = view !== key;
   }
   if (view === "overview") {
@@ -186,13 +187,15 @@ function render() {
   if (view !== "overview") {
     if (view === "alerts") renderAlerts();
     else if (view === "rootcause") renderRootcause();
-    else renderReport();
+    else if (view === "report") renderReport();
+    else renderDiagnosis();
     return;
   }
   let totalAlerts = 0;
   for (const card of byId("scene-cards").children) {
     const key = card.dataset.scene;
     const data = state.scenes[key];
+    card.hidden = scope !== "all" && key !== scope;
     card.setAttribute("aria-pressed", String(key === scope));
     card.dataset.incomplete = String(Boolean(data?.incomplete));
     card.querySelector(".card-value").textContent = data?.events ? number.format(data.events) : "—";
@@ -201,6 +204,7 @@ function render() {
     label.classList.toggle("has-alert", Boolean(data?.incomplete || data?.alerts));
     totalAlerts += data?.alerts || 0;
   }
+  byId("scene-cards").dataset.single = String(scope !== "all");
   byId("total").textContent = number.format(state.events) + " 条事件 · " + number.format(totalAlerts) + " 条告警";
   const captureStatus = state.mode === "replay" ? "历史回放已载入" : statuses[state.status];
   const statusText = submitting ? "正在处理" : captureStatus;
@@ -230,8 +234,12 @@ function renderDiagnosis() {
   const status = state.diagnosis_status || "idle";
   const signature = state.session + "/" + state.diagnosis_revision + "/" + status;
   const button = byId("generate-diagnosis");
-  byId("diagnosis-panel").hidden = !state.report_ready;
-  button.disabled = !online || submitting || status === "running";
+  const overviewButton = byId("generate-diagnosis-overview");
+  byId("ai-hint").hidden = Boolean(state.report_ready);
+  overviewButton.hidden = !state.report_ready;
+  overviewButton.disabled = !online || submitting || status === "running";
+  overviewButton.textContent = status === "complete" ? "重新生成诊断报告" : "生成诊断报告";
+  button.disabled = !online || submitting || status === "running" || !state.report_ready;
   button.textContent = status === "complete" ? "重新生成" : "生成诊断报告";
   if (diagnosisSignature === signature) return;
   diagnosisSignature = signature;
@@ -271,6 +279,8 @@ function initCharts() {
   const grid = byId("charts-grid");
   for (const [key, config] of Object.entries(sceneInfo)) {
     const panel = el("section", undefined, "panel chart-panel");
+    panel.id = "chart-panel-" + key;
+    panel.dataset.scene = key;
     const heading = el("div", undefined, "section-heading panel-inset");
     const headingText = el("div");
     headingText.append(el("h2", config.name));
@@ -293,8 +303,15 @@ function initCharts() {
 }
 
 function renderChart() {
+  const grid = byId("charts-grid");
+  const single = scope !== "all";
+  grid.dataset.single = String(single);
+  byId("charts-hint").textContent = single ? "窗口内最大值" : "六场景分窗曲线 · 窗口内最大值";
   for (const scene of Object.keys(sceneInfo)) {
-    drawSceneChart(scene);
+    const panel = byId("chart-panel-" + scene);
+    if (!panel) continue;
+    panel.hidden = single && scene !== scope;
+    if (!panel.hidden) drawSceneChart(scene);
   }
 }
 
@@ -838,6 +855,10 @@ byId("start").addEventListener("click", () => {
 });
 byId("stop").addEventListener("click", () => act("stop", {}));
 byId("generate-diagnosis").addEventListener("click", () => act("diagnosis", { session: state.session }));
+byId("generate-diagnosis-overview").addEventListener("click", () => {
+  act("diagnosis", { session: state.session });
+  selectView("ai");
+});
 byId("replay").addEventListener("click", () => byId("replay-file").click());
 byId("replay-file").addEventListener("change", (event) => {
   const file = event.target.files[0];

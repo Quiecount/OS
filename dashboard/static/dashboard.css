@@ -59,6 +59,12 @@ button { cursor: pointer; }
 .session-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; padding: 8px 0 14px; }
 .session-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .text-action { background: none; padding: 2px 0; border: 0; color: #245744; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+/* 会话行操作按钮（owner 反馈：text-action 字太小不明显，改真按钮样式） */
+.session-actions .line-btn { display: inline-block; border: 1px solid #b9cbbd; background: #fff; border-radius: 6px; min-height: 32px; padding: 5px 14px; font-size: 13px; color: var(--ink); text-decoration: none; cursor: pointer; }
+.session-actions .line-btn:hover:not(:disabled) { background: #f2f6f2; }
+.session-actions .line-btn:disabled { cursor: not-allowed; opacity: .54; }
+.session-actions .line-btn.primary { background: #254c3b; border-color: #254c3b; color: #fff; font-weight: 700; }
+.session-actions .line-btn.primary:hover:not(:disabled) { background: #173b2b; }
 .error { background: #fce8e2; border: 1px solid #e9b4a2; border-radius: 6px; color: #872d14; padding: 10px 13px; margin-bottom: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .section-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .section-heading > span, .section-heading p { font-size: 12px; color: var(--muted); }
@@ -76,6 +82,8 @@ button { cursor: pointer; }
 .diagnosis-panel .section-heading { flex-wrap: wrap; }
 .diagnosis-panel .section-heading p { margin-top: 4px; }
 #diagnosis-document { margin: 0 16px 14px; padding: 14px; max-height: 380px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--body); }
+#view-ai #diagnosis-document { max-height: calc(100vh - 280px); }
+#view-ai .diagnosis-panel { margin-bottom: 0; }
 .chart-panel .section-heading select { flex-shrink: 0; }
 .chart-wrap { position: relative; height: 180px; margin: 0 11px; }
 canvas { width: 100%; height: 180px; display: block; }
@@ -86,7 +94,7 @@ canvas { width: 100%; height: 180px; display: block; }
 .legend [data-series="queue"] i { background: #bd5e36; }
 .legend [data-series="aio"] i, .legend [data-series="udp"] i { background: #435fb7; }
 
-/* 六场景分画趋势（2×3 网格，无切换） */
+/* 六场景分画趋势（2×3 网格，无切换）；单模块页只留当前场景一张大图 */
 .charts-section { margin: 0 0 18px; }
 .charts-section > .section-heading { margin-bottom: 9px; }
 .charts-section > .section-heading span { font-size: 12px; color: var(--muted); }
@@ -95,6 +103,10 @@ canvas { width: 100%; height: 180px; display: block; }
 .charts-grid .chart-wrap { height: 148px; margin: 0 8px; }
 .charts-grid canvas { height: 148px; }
 .charts-grid .legend { min-height: 24px; padding-bottom: 2px; }
+.scene-grid[data-single="true"] { grid-template-columns: minmax(0, 460px); }
+.charts-grid[data-single="true"] { grid-template-columns: 1fr; }
+.charts-grid[data-single="true"] .chart-wrap { height: 240px; }
+.charts-grid[data-single="true"] canvas { height: 240px; }
 @media (max-width: 1020px) { .charts-grid { grid-template-columns: 1fr; } }
 
 /* 总览三件套：严重度/场景环状图 + 最新告警（自 web 观测台并入） */
