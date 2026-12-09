@@ -72,6 +72,10 @@ button { cursor: pointer; }
 .scene-card .has-alert { color: var(--rust); }
 .panel { background: var(--white); border-radius: 8px; border: 1px solid var(--line); min-width: 0; }
 .panel-inset { padding: 13px 16px; }
+.diagnosis-panel { margin-bottom: 18px; border-left: 3px solid #527961; }
+.diagnosis-panel .section-heading { flex-wrap: wrap; }
+.diagnosis-panel .section-heading p { margin-top: 4px; }
+#diagnosis-document { margin: 0 16px 14px; padding: 14px; max-height: 380px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--body); }
 .chart-panel .section-heading select { flex-shrink: 0; }
 .chart-wrap { position: relative; height: 180px; margin: 0 11px; }
 canvas { width: 100%; height: 180px; display: block; }

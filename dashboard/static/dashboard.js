@@ -41,6 +41,7 @@ let chartScene = "io";
 let selectedId;
 let incidentSignature;
 let detailSignature;
+let diagnosisSignature;
 let actionError = "";
 let submitting = false;
 let statusRequest = 0;
@@ -139,9 +140,10 @@ function render() {
   const issues = state.read_errors ? " · " + state.read_errors + " 行解析失败" : "";
   byId("session-note").textContent = state.started_at ? context + " · " + scopeLabel + baseline + issues
     : "选择场景与时长，或导入已有采集记录";
-  byId("start").disabled = !online || submitting || isActive();
+  const diagnosing = state.diagnosis_status === "running";
+  byId("start").disabled = !online || submitting || isActive() || diagnosing;
   byId("stop").disabled = !online || submitting || state.status !== "running";
-  byId("replay").disabled = !online || submitting || isActive();
+  byId("replay").disabled = !online || submitting || isActive() || diagnosing;
   byId("capture-scene").disabled = isActive();
   byId("capture-duration").disabled = isActive();
   byId("export").hidden = !state.download_ready;
@@ -149,8 +151,50 @@ function render() {
   const error = actionError || state.error;
   byId("error").textContent = error || "";
   byId("error").hidden = !error;
+  renderDiagnosis();
   renderChart();
   renderIncidents(scope === "all" ? totalAlerts : (state.scenes[scope]?.alerts || 0));
+}
+
+function renderDiagnosis() {
+  const status = state.diagnosis_status || "idle";
+  const signature = state.session + "/" + state.diagnosis_revision + "/" + status;
+  const button = byId("generate-diagnosis");
+  byId("diagnosis-panel").hidden = !state.report_ready;
+  button.disabled = !online || submitting || status === "running";
+  button.textContent = status === "complete" ? "重新生成" : "生成诊断报告";
+  if (diagnosisSignature === signature) return;
+  diagnosisSignature = signature;
+  byId("diagnosis-document").hidden = true;
+  byId("diagnosis-document").textContent = "";
+  byId("download-diagnosis").hidden = true;
+  const messages = {
+    idle: "汇总本次会话的根因、证据和排查建议。已配置模型时会发起复核。",
+    running: "正在生成本次会话的诊断报告…",
+    complete: "正在读取报告…",
+    failed: "报告生成失败，可以重试。",
+  };
+  byId("diagnosis-status").textContent = messages[status];
+  if (status === "complete") loadDiagnosis(signature);
+}
+
+async function loadDiagnosis(signature) {
+  try {
+    const response = await fetch("/api/diagnosis");
+    if (!response.ok) throw new Error();
+    const report = await response.json();
+    if (diagnosisSignature !== signature || state.session !== report.session) return;
+    byId("diagnosis-status").textContent =
+      "规则告警 " + number.format(report.total) + " 条 · 模型已复核 " +
+      number.format(report.reviewed) + " 条 · 待复核分歧 " + number.format(report.conflicts) + " 条";
+    byId("diagnosis-document").textContent = report.text;
+    byId("diagnosis-document").hidden = false;
+    byId("download-diagnosis").hidden = false;
+  } catch {
+    if (diagnosisSignature === signature) {
+      byId("diagnosis-status").textContent = "暂时无法读取诊断报告，刷新页面后重试。";
+    }
+  }
 }
 
 function renderChart() {
@@ -355,6 +399,7 @@ byId("start").addEventListener("click", () => {
   act("start", { scene, duration });
 });
 byId("stop").addEventListener("click", () => act("stop", {}));
+byId("generate-diagnosis").addEventListener("click", () => act("diagnosis", { session: state.session }));
 byId("replay").addEventListener("click", () => byId("replay-file").click());
 byId("replay-file").addEventListener("change", (event) => {
   const file = event.target.files[0];

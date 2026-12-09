@@ -43,10 +43,23 @@
           <button class="text-action" id="replay" type="button">导入 JSONL</button>
           <input type="file" id="replay-file" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
           <a class="text-action" id="export" href="/api/export" download hidden>下载记录</a>
-          <a class="text-action" id="export-report" href="/api/report" download hidden>下载诊断报告</a>
+          <a class="text-action" id="export-report" href="/api/report" download hidden>下载规则报告 JSON</a>
         </div>
       </div>
       <p class="error" id="error" role="alert" hidden></p>
+      <section id="diagnosis-panel" class="panel diagnosis-panel" aria-labelledby="diagnosis-title" hidden>
+        <div class="section-heading panel-inset">
+          <div>
+            <h2 id="diagnosis-title">辅助诊断报告</h2>
+            <p id="diagnosis-status" role="status" aria-live="polite"></p>
+          </div>
+          <div class="session-actions">
+            <button type="button" class="primary" id="generate-diagnosis">生成诊断报告</button>
+            <a class="text-action" id="download-diagnosis" href="/api/diagnosis?download=1" download hidden>下载报告</a>
+          </div>
+        </div>
+        <pre id="diagnosis-document" tabindex="0" aria-label="本次会话诊断报告" hidden></pre>
+      </section>
       <section class="overview" aria-labelledby="overview-title">
         <div class="section-heading"><h2 id="overview-title">场景状态</h2><span id="total">0 条事件 · 0 条告警</span></div>
         <div class="scene-grid" id="scene-cards"></div>

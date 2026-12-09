@@ -56,7 +56,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path in self.web_files:
             name, content_type = self.web_files[path]
             self.reply(HTTPStatus.OK, (STATIC / name).read_bytes(), content_type)
@@ -64,6 +65,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
         elif path == "/api/state":
             self.json(HTTPStatus.OK, self.server.dashboard.snapshot())
+        elif path == "/api/diagnosis":
+            report = self.server.dashboard.diagnosis()
+            if report is None:
+                self.json(HTTPStatus.NOT_FOUND, {"error": "诊断报告尚未生成"})
+            elif url.query == "download=1":
+                filename = "osmedic-diagnosis.txt"
+                self.reply(HTTPStatus.OK, report["text"].encode("utf-8"),
+                           "text/plain; charset=utf-8",
+                           (("Content-Disposition", f'attachment; filename="{filename}"'),))
+            else:
+                self.json(HTTPStatus.OK, report)
         elif path in {"/api/export", "/api/report"}:
             is_report = path == "/api/report"
             capture = self.server.dashboard.download("report" if is_report else "events")
@@ -87,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         dashboard = self.server.dashboard
-        if path not in {"/api/start", "/api/stop", "/api/replay"}:
+        if path not in {"/api/start", "/api/stop", "/api/replay", "/api/diagnosis"}:
             self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
             return
         try:
@@ -110,8 +122,12 @@ class Handler(BaseHTTPRequestHandler):
                     if scene not in ("all", *LOADERS) or type(duration) is not int or not 5 <= duration <= 300:
                         raise ValueError("请选择场景和 5–300 秒内的采集时长")
                     dashboard.start(scene, duration)
-                else:
+                elif path == "/api/stop":
                     dashboard.stop()
+                else:
+                    dashboard.start_diagnosis(body.get("session"))
+                    self.json(HTTPStatus.ACCEPTED, {"ok": True})
+                    return
             self.json(HTTPStatus.OK, {"ok": True})
         except RuntimeError as error:
             self.json(HTTPStatus.CONFLICT, {"error": str(error)})

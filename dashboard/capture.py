@@ -12,6 +12,8 @@ import sys
 import tempfile
 from threading import Event, Lock, Thread
 
+from report.session_diagnosis import build_report
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "output" / "dashboard"
 LOADERS = {
@@ -108,6 +110,8 @@ class Session:
         self.embedded = {key: [] for key in LOADERS}
         self.incidents = []
         self.problems = {}
+        self.diagnosis_status = "idle"
+        self.diagnosis_revision = 0
 
     @property
     def events_path(self):
@@ -116,6 +120,25 @@ class Session:
     @property
     def report_path(self):
         return self.folder / "report.json"
+
+    @property
+    def diagnosis_path(self):
+        return self.folder / "diagnosis.json"
+
+    def diagnose(self):
+        try:
+            source = json.loads(self.report_path.read_text(encoding="utf-8"))
+            report = build_report(source, self.folder.name, self.incomplete)
+            temporary = self.diagnosis_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(self.diagnosis_path)
+        except (ValueError, TypeError, KeyError, OSError):
+            status = "failed"
+        else:
+            status = "complete"
+        with self.lock:
+            self.diagnosis_status = status
+            self.diagnosis_revision += 1
 
     def scene_path(self, scene):
         return self.folder / (scene + ".jsonl")
@@ -185,6 +208,8 @@ class Session:
                 "baseline_active": self.baseline is not None, "session": self.folder.name,
                 "download_ready": self.status in {"complete", "failed"} and self.events_path.is_file(),
                 "report_ready": self.status in {"complete", "failed"} and self.report_path.is_file(),
+                "diagnosis_status": self.diagnosis_status,
+                "diagnosis_revision": self.diagnosis_revision,
                 "scenes": scenes, "incidents": self.incidents,
             }
 
@@ -249,6 +274,31 @@ class Dashboard:
     def require_idle(self):
         if self.session and self.session.status in {"running", "stopping", "analyzing"}:
             raise RuntimeError("请先结束正在进行的采集与分析")
+        if self.session and self.session.diagnosis_status == "running":
+            raise RuntimeError("诊断报告生成后可开始新的采集或回放")
+
+    def start_diagnosis(self, identifier):
+        with self.lock:
+            session = self.session
+            if session is None or identifier != session.folder.name:
+                raise RuntimeError("当前会话已变更。刷新后查看新会话")
+            with session.lock:
+                if session.status not in {"complete", "failed"} or not session.report_path.is_file():
+                    raise RuntimeError("请等待规则诊断完成")
+                if session.diagnosis_status == "running":
+                    return
+                session.diagnosis_status = "running"
+            Thread(target=session.diagnose, daemon=True).start()
+
+    def diagnosis(self):
+        with self.lock:
+            session = self.session
+            if session and session.diagnosis_status == "complete":
+                try:
+                    return json.loads(session.diagnosis_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    return None
+        return None
 
     def start(self, scene, duration):
         selected = list(LOADERS) if scene == "all" else [scene]

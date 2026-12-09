@@ -55,7 +55,7 @@ def _config():
 
 def _check_url(base):
     parsed = urllib.parse.urlsplit(base)
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("llm_url_invalid")
     if parsed.scheme == "https":
         return
@@ -91,6 +91,7 @@ def _evidence_for(index, anomaly):
         "key_metrics": metrics,
         "evidence_chain": anomaly.get("evidence_chain") or [],
         "excluded_causes": anomaly.get("excluded_causes") or [],
+        "missing_evidence": anomaly.get("missing_evidence") or [],
         "rule_root_cause": anomaly.get("suspected_root_cause"),
     }
 
@@ -103,7 +104,10 @@ def _parse_content(content, items):
         if text.startswith("json"):
             text = text[4:]
         text = text.strip()
-    result = json.loads(text)
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError("schema_invalid") from exc
     if not isinstance(result, dict) or set(result) != {"reviews"}:
         raise ValueError("schema_invalid")
     reviews = result["reviews"]
@@ -115,7 +119,7 @@ def _parse_content(content, items):
     for item in reviews:
         if not isinstance(item, dict) or set(item) != {"id", "verdict", "explanation"}:
             raise ValueError("schema_invalid")
-        if item["id"] not in known or item["id"] in seen:
+        if not isinstance(item["id"], str) or item["id"] not in known or item["id"] in seen:
             raise ValueError("schema_invalid")
         seen.add(item["id"])
         if item["verdict"] not in VERDICTS:
@@ -125,7 +129,12 @@ def _parse_content(content, items):
                 or len(explanation) > MAX_EXPLANATION_CHARS:
             raise ValueError("schema_invalid")
         parsed.append((item["id"], item["verdict"], explanation))
-    return parsed
+    return {identifier: (verdict, explanation) for identifier, verdict, explanation in parsed}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def _call(base, model, key, items):
@@ -139,16 +148,51 @@ def _call(base, model, key, items):
         "temperature": 0,
         "max_tokens": 3000,
     }
+    host = urllib.parse.urlsplit(base).hostname
+    beijing_bailian = host == "dashscope.aliyuncs.com" or host.endswith(".cn-beijing.maas.aliyuncs.com")
+    if beijing_bailian and model in ("deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"):
+        payload["enable_thinking"] = False
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "osmedic_reviews",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {"reviews": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "enum": [item["id"] for item in items]},
+                                "verdict": {"type": "string", "enum": list(VERDICTS)},
+                                "explanation": {"type": "string"},
+                            },
+                            "required": ["id", "verdict", "explanation"],
+                            "additionalProperties": False,
+                        },
+                    }},
+                    "required": ["reviews"],
+                    "additionalProperties": False,
+                },
+            },
+        }
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         base + "/chat/completions", data=body,
         headers={"Authorization": "Bearer " + key,
                  "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    opener = urllib.request.build_opener(_NoRedirect)
+    with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         raw = response.read(MAX_RESPONSE_BYTES + 1)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError("response_oversize")
-    content = json.loads(raw)["choices"][0]["message"]["content"]
+    try:
+        content = json.loads(raw)["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise ValueError("schema_invalid") from exc
+    if not isinstance(content, str):
+        raise ValueError("schema_invalid")
     return _parse_content(content, items)
 
 
@@ -207,7 +251,8 @@ def annotate(report):
         _unavailable(anomalies, "api_error")
         return report
 
-    for anomaly, (identifier, verdict, explanation) in zip(anomalies, reviews):
+    for anomaly, item in zip(anomalies, items):
+        verdict, explanation = reviews[item["id"]]
         anomaly["llm_review"] = {
             "status": verdict,
             "model": model,
