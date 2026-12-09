@@ -7,10 +7,38 @@ from pathlib import Path
 import shutil
 from urllib.parse import urlsplit
 
-from .capture import Dashboard, LOADERS
+from .capture import Dashboard, LOADERS, ROOT
 
 STATIC = Path(__file__).with_name("static")
+RULES_DIR = ROOT / "analysis" / "rules"
 MAX_UPLOAD = 256 * 1024 * 1024
+
+
+def load_rules_conf():
+    """解析 analysis/rules/*.conf（key=value，# 注释）→ {场景: {参数: 值}}。
+
+    场景页「判定规则」面板数据源；数值尽量转 int/float，目录缺失返回空 dict。
+    """
+    rules = {}
+    if not RULES_DIR.is_dir():
+        return rules
+    for path in sorted(RULES_DIR.glob("*.conf")):
+        scene = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip()
+            try:
+                scene[key] = int(value)
+            except ValueError:
+                try:
+                    scene[key] = float(value)
+                except ValueError:
+                    scene[key] = value
+        rules[path.stem] = scene
+    return rules
 
 def trusted_host(host):
     try:
@@ -65,6 +93,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
         elif path == "/api/state":
             self.json(HTTPStatus.OK, self.server.dashboard.snapshot())
+        elif path == "/api/rules":
+            self.json(HTTPStatus.OK, {"rules": load_rules_conf()})
+        elif path == "/api/history":
+            self.json(HTTPStatus.OK, {"sessions": self.server.dashboard.history()})
         elif path == "/api/diagnosis":
             report = self.server.dashboard.diagnosis()
             if report is None:
@@ -104,13 +136,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             limit = MAX_UPLOAD if path == "/api/replay" else 1024
-            expected = "application/octet-stream" if path == "/api/replay" else "application/json"
             length = int(self.headers.get("Content-Length", "0"))
-            if self.headers.get_content_type() != expected or not 0 < length <= limit:
-                raise ValueError("请求格式或文件大小无效")
-            if path == "/api/replay":
+            content_type = self.headers.get_content_type()
+            if path == "/api/replay" and content_type == "application/json":
+                # 会话回放：场景页「历史诊断」点击载入历史采集
+                if not 0 < length <= 1024:
+                    raise ValueError("请求格式或文件大小无效")
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict) or not isinstance(body.get("session"), str):
+                    raise ValueError("无效请求")
+                dashboard.replay_session(body["session"])
+            elif path == "/api/replay":
+                if content_type != "application/octet-stream" or not 0 < length <= limit:
+                    raise ValueError("请求格式或文件大小无效")
                 dashboard.replay(self.rfile, length)
             else:
+                if content_type != "application/json" or not 0 < length <= limit:
+                    raise ValueError("请求格式或文件大小无效")
                 payload = self.rfile.read(length)
                 if len(payload) != length:
                     raise ValueError("请求内容不完整")

@@ -416,6 +416,50 @@ class Dashboard:
                 raise
             self.session = session
 
+    def replay_session(self, name):
+        """按会话名回放历史采集（场景页「历史诊断」点击载入）。"""
+        if not name.startswith("session-") or "/" in name or ".." in name:
+            raise ValueError("无效会话名")
+        source = OUTPUT / name / "events.jsonl"
+        if not source.is_file():
+            raise ValueError("会话记录不存在")
+        with source.open("rb") as stream:
+            self.replay(stream, source.stat().st_size)
+
+    def history(self):
+        """历史会话清单：每个会话各场景的异常摘要（场景页「历史诊断」数据源）。"""
+        items = []
+        if not OUTPUT.is_dir():
+            return items
+        for folder in sorted(OUTPUT.glob("session-*"), reverse=True):
+            report_path = folder / "report.json"
+            if not report_path.is_file():
+                continue
+            try:
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            scenes = {}
+            for scene, payload in (report.get("reports") or {}).items():
+                anomalies = payload.get("anomalies") or []
+                if not anomalies:
+                    continue
+                types = Counter()
+                comm = ""
+                for anomaly in anomalies:
+                    types[anomaly.get("type", "?")] += 1
+                    if not comm:
+                        process = next((obj for obj in anomaly.get("related_objects", [])
+                                        if isinstance(obj, dict) and obj.get("kind") == "process"), {})
+                        comm = process.get("comm") or anomaly.get("comm") or ""
+                summary = " · ".join("%s ×%d" % (kind, count) for kind, count in types.items())
+                scenes[scene] = {"alerts": len(anomalies), "summary": summary, "comm": comm}
+            if scenes:
+                items.append({"session": folder.name,
+                              "mode": (report.get("capture") or {}).get("mode", ""),
+                              "scenes": scenes})
+        return items
+
     def snapshot(self):
         with self.lock:
             session = self.session

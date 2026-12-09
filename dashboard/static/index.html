@@ -16,6 +16,8 @@
         <div><strong>太卡了先生</strong><small>OSMEDIC</small></div>
       </div>
       <nav id="scene-nav" aria-label="核心场景"></nav>
+      <div class="nav-group-label">分析</div>
+      <nav id="analysis-nav" aria-label="分析页面"></nav>
       <div class="sidebar-bottom"><span class="small-dot"></span> openEuler · eBPF</div>
     </aside>
     <main>
@@ -23,81 +25,134 @@
         <div><h1 id="page-title">系统诊断总览</h1><p id="page-caption">查看六个核心场景的异常、指标与根因证据</p></div>
         <div class="connection" id="connection"><span class="small-dot"></span><span id="connection-text">正在连接</span></div>
       </header>
-      <section class="capture" aria-labelledby="capture-title">
-        <div class="capture-copy">
-          <h2 id="capture-title">实机采集</h2>
-          <p id="capture-status" role="status" aria-live="polite">等待连接</p>
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <div id="view-overview">
+        <section class="capture" aria-labelledby="capture-title">
+          <div class="capture-copy">
+            <h2 id="capture-title">实机采集</h2>
+            <p id="capture-status" role="status" aria-live="polite">等待连接</p>
+          </div>
+          <div class="capture-actions">
+            <label><span>场景</span><select id="capture-scene" aria-label="采集场景"></select></label>
+            <label><span>时长</span><select id="capture-duration" aria-label="采集时长">
+              <option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="45">45 秒</option><option value="60">60 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option>
+            </select></label>
+            <button type="button" class="primary" id="start">开始采集</button>
+            <button type="button" class="secondary" id="stop" disabled>停止采集</button>
+          </div>
+        </section>
+        <div class="session-line">
+          <span id="session-note">采集和回放记录会显示在此处</span>
+          <div class="session-actions">
+            <button class="text-action" id="replay" type="button">导入 JSONL</button>
+            <input type="file" id="replay-file" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
+            <a class="text-action" id="export" href="/api/export" download hidden>下载记录</a>
+            <a class="text-action" id="export-report" href="/api/report" download hidden>下载规则报告 JSON</a>
+          </div>
         </div>
-        <div class="capture-actions">
-          <label><span>场景</span><select id="capture-scene" aria-label="采集场景"></select></label>
-          <label><span>时长</span><select id="capture-duration" aria-label="采集时长">
-            <option value="15">15 秒</option><option value="30" selected>30 秒</option><option value="45">45 秒</option><option value="60">60 秒</option><option value="120">2 分钟</option><option value="300">5 分钟</option>
-          </select></label>
-          <button type="button" class="primary" id="start">开始采集</button>
-          <button type="button" class="secondary" id="stop" disabled>停止采集</button>
-        </div>
-      </section>
-      <div class="session-line">
-        <span id="session-note">采集和回放记录会显示在此处</span>
-        <div class="session-actions">
-          <button class="text-action" id="replay" type="button">导入 JSONL</button>
-          <input type="file" id="replay-file" accept=".jsonl,.ndjson,application/x-ndjson" hidden>
-          <a class="text-action" id="export" href="/api/export" download hidden>下载记录</a>
-          <a class="text-action" id="export-report" href="/api/report" download hidden>下载规则报告 JSON</a>
+        <section id="diagnosis-panel" class="panel diagnosis-panel" aria-labelledby="diagnosis-title" hidden>
+          <div class="section-heading panel-inset">
+            <div>
+              <h2 id="diagnosis-title">辅助诊断报告</h2>
+              <p id="diagnosis-status" role="status" aria-live="polite"></p>
+            </div>
+            <div class="session-actions">
+              <button type="button" class="primary" id="generate-diagnosis">生成诊断报告</button>
+              <a class="text-action" id="download-diagnosis" href="/api/diagnosis?download=1" download hidden>下载报告</a>
+            </div>
+          </div>
+          <pre id="diagnosis-document" tabindex="0" aria-label="本次会话诊断报告" hidden></pre>
+        </section>
+        <section class="overview" aria-labelledby="overview-title">
+          <div class="section-heading"><h2 id="overview-title">场景状态</h2><span id="total">0 条事件 · 0 条告警</span></div>
+          <div class="scene-grid" id="scene-cards"></div>
+        </section>
+        <section class="extras" id="extras" aria-labelledby="extras-title" hidden>
+          <div class="panel dist-panel">
+            <div class="section-heading panel-inset"><h2 id="extras-title">按严重度分布</h2></div>
+            <div class="dist-body" id="severity-dist"></div>
+          </div>
+          <div class="panel dist-panel">
+            <div class="section-heading panel-inset"><h2>按场景分布</h2></div>
+            <div class="dist-body" id="scene-dist"></div>
+          </div>
+          <div class="panel latest-panel">
+            <div class="section-heading panel-inset"><h2>最新告警</h2><span id="latest-note"></span></div>
+            <div class="latest-list" id="latest-list"></div>
+          </div>
+        </section>
+        <section id="scene-extras" hidden>
+          <div class="panel" id="compare-box" hidden>
+            <div class="section-heading panel-inset"><h2>同场景对比</h2><span class="panel-hint">点击行查看证据</span></div>
+            <div class="tblwrap"><table class="data-table" id="compare-table"></table></div>
+          </div>
+          <div class="scene-extras-grid">
+            <section class="panel" aria-labelledby="rules-title">
+              <div class="section-heading panel-inset"><h2 id="rules-title">判定规则</h2><span class="panel-hint" id="rules-hint"></span></div>
+              <div id="rules-body" class="panel-inset analysis-body"></div>
+            </section>
+            <section class="panel" aria-labelledby="history-title">
+              <div class="section-heading panel-inset"><h2 id="history-title">历史诊断</h2><span class="panel-hint">历史会话，点击回放载入</span></div>
+              <div id="history-body" class="history-list"></div>
+            </section>
+          </div>
+        </section>
+        <section class="chart-panel panel" aria-labelledby="chart-title">
+          <div class="section-heading panel-inset">
+            <div><h2 id="chart-title">指标趋势</h2><p id="chart-note"></p></div>
+            <select id="chart-scene" aria-label="趋势场景"></select>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart" role="img" aria-label="采集窗口的指标趋势"></canvas>
+            <p id="chart-empty">等待采集记录。</p>
+          </div>
+          <div class="legend panel-inset" id="legend"></div>
+        </section>
+        <div class="inspection">
+          <section class="panel events" aria-labelledby="event-title">
+            <div class="section-heading panel-inset"><h2 id="event-title">异常记录</h2><span id="event-count"></span></div>
+            <div id="event-list"></div>
+          </section>
+          <section class="panel detail" aria-labelledby="detail-title">
+            <div class="section-heading panel-inset"><h2 id="detail-title">根因与证据</h2></div>
+            <div id="event-detail" class="panel-inset"></div>
+          </section>
         </div>
       </div>
-      <p class="error" id="error" role="alert" hidden></p>
-      <section id="diagnosis-panel" class="panel diagnosis-panel" aria-labelledby="diagnosis-title" hidden>
-        <div class="section-heading panel-inset">
-          <div>
-            <h2 id="diagnosis-title">辅助诊断报告</h2>
-            <p id="diagnosis-status" role="status" aria-live="polite"></p>
-          </div>
-          <div class="session-actions">
-            <button type="button" class="primary" id="generate-diagnosis">生成诊断报告</button>
-            <a class="text-action" id="download-diagnosis" href="/api/diagnosis?download=1" download hidden>下载报告</a>
-          </div>
-        </div>
-        <pre id="diagnosis-document" tabindex="0" aria-label="本次会话诊断报告" hidden></pre>
-      </section>
-      <section class="overview" aria-labelledby="overview-title">
-        <div class="section-heading"><h2 id="overview-title">场景状态</h2><span id="total">0 条事件 · 0 条告警</span></div>
-        <div class="scene-grid" id="scene-cards"></div>
-      </section>
-      <section class="extras" id="extras" aria-labelledby="extras-title" hidden>
-        <div class="panel dist-panel">
-          <div class="section-heading panel-inset"><h2 id="extras-title">按严重度分布</h2></div>
-          <div class="dist-body" id="severity-dist"></div>
-        </div>
-        <div class="panel dist-panel">
-          <div class="section-heading panel-inset"><h2>按场景分布</h2></div>
-          <div class="dist-body" id="scene-dist"></div>
-        </div>
-        <div class="panel latest-panel">
-          <div class="section-heading panel-inset"><h2>最新告警</h2><span id="latest-note"></span></div>
-          <div class="latest-list" id="latest-list"></div>
-        </div>
-      </section>
-      <section class="chart-panel panel" aria-labelledby="chart-title">
-        <div class="section-heading panel-inset">
-          <div><h2 id="chart-title">指标趋势</h2><p id="chart-note"></p></div>
-          <select id="chart-scene" aria-label="趋势场景"></select>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="chart" role="img" aria-label="采集窗口的指标趋势"></canvas>
-          <p id="chart-empty">等待采集记录。</p>
-        </div>
-        <div class="legend panel-inset" id="legend"></div>
-      </section>
-      <div class="inspection">
-        <section class="panel events" aria-labelledby="event-title">
-          <div class="section-heading panel-inset"><h2 id="event-title">异常记录</h2><span id="event-count"></span></div>
-          <div id="event-list"></div>
+
+      <div id="view-alerts" hidden>
+        <div class="stat-chips" id="alert-chips"></div>
+        <section class="panel">
+          <div class="section-heading panel-inset"><h2>告警总表</h2><span class="panel-hint">按严重度排序 · 点击行进入根因分析</span></div>
+          <div class="tblwrap"><table class="data-table" id="alerts-table"></table></div>
         </section>
-        <section class="panel detail" aria-labelledby="detail-title">
-          <div class="section-heading panel-inset"><h2 id="detail-title">根因与证据</h2></div>
-          <div id="event-detail" class="panel-inset"></div>
-        </section>
+      </div>
+
+      <div id="view-rootcause" hidden>
+        <div class="analysis-grid">
+          <section class="panel">
+            <div class="section-heading panel-inset"><h2>异常列表</h2><span id="rc-count" class="panel-hint"></span></div>
+            <div id="rc-list" class="history-list"></div>
+          </section>
+          <section class="panel">
+            <div class="section-heading panel-inset"><h2>根因分析</h2><span class="panel-hint">根因 · 证据链 · 已排除项</span></div>
+            <div id="rc-detail" class="panel-inset analysis-body"></div>
+          </section>
+        </div>
+      </div>
+
+      <div id="view-report" hidden>
+        <div class="analysis-grid">
+          <section class="panel">
+            <div class="section-heading panel-inset"><h2>异常列表</h2><span id="rp-count" class="panel-hint"></span></div>
+            <div id="rp-list" class="history-list"></div>
+          </section>
+          <section class="panel">
+            <div class="section-heading panel-inset"><h2>报告正文</h2><span class="panel-hint">契约 §四 七字段 · 数据质量</span></div>
+            <div id="rp-detail" class="panel-inset analysis-body"></div>
+          </section>
+        </div>
       </div>
     </main>
   </div>
