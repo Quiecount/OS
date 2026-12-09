@@ -91,5 +91,6 @@ cleanup:
     ring_buffer__free(rb);
     bpf_link__destroy(link);
     bpf_object__close(obj);
-    return err ? 1 : 0;
+    /* ring_buffer__poll 返回"消费事件数"（≥0）或负错误码；只有负值才是失败 */
+    return err < 0 ? 1 : 0;
 }
