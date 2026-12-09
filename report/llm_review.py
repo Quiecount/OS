@@ -19,6 +19,7 @@ anomalies[].llm_review（契约 v1.7，只加不改）。任何失败都降级�
 """
 import json
 import os
+import re
 import socket
 import urllib.error
 import urllib.parse
@@ -27,7 +28,9 @@ import urllib.request
 MAX_ANOMALIES = 16
 MAX_PAYLOAD_BYTES = 64 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
-TIMEOUT_SECONDS = 30
+# 12-09 实测 glm-4-flash 免费档约 10.5s/条（四段式），4 条/批 ≈ 42s；
+# 30s 会把正常生成误判超时 → 90s（原 12-07 单条小批量场景 30s 够用）
+TIMEOUT_SECONDS = 90
 MAX_EXPLANATION_CHARS = 4000
 VERDICTS = ("agreement", "complementary", "conflict")
 DEFAULT_BASE = "https://open.bigmodel.cn/api/paas/v4"
@@ -114,8 +117,15 @@ def _parse_content(content, items):
         text = text.strip()
     try:
         result = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ValueError("schema_invalid") from exc
+    except json.JSONDecodeError:
+        # 兜底修复：模型偶发输出裸值（"explanation": 【…】 不带引号，12-09
+        # glm-4-flash 实测）——补引号后重试；仍失败才判 schema_invalid
+        repaired = re.sub(r'"explanation":\s*(?!")([^\r\n"]+)',
+                          r'"explanation": "\1"', text)
+        try:
+            result = json.loads(repaired)
+        except json.JSONDecodeError as exc:
+            raise ValueError("schema_invalid") from exc
     if not isinstance(result, dict) or set(result) != {"reviews"}:
         raise ValueError("schema_invalid")
     reviews = result["reviews"]
@@ -172,6 +182,12 @@ def _call(base, model, key, items):
     # 阿里百炼（dashscope）deepseek 系模型：关思考 + 强制 JSON schema 输出，
     # 从 API 层保证结构（移植自 dev/yu 0e4ec57，四段式说明仍由 prompt 约束）
     host = urllib.parse.urlsplit(base).hostname
+    # 智谱官方端点：JSON 模式强制合法 JSON（12-09 实测 glm-4-flash 偶发
+    # explanation 裸值不带引号 → JSON 非法 → schema_invalid 全降级）
+    if host == "open.bigmodel.cn":
+        payload["response_format"] = {"type": "json_object"}
+    # 阿里百炼（dashscope）deepseek 系模型：关思考 + 强制 JSON schema 输出，
+    # 从 API 层保证结构（移植自 dev/yu 0e4ec57，四段式说明仍由 prompt 约束）
     beijing_bailian = host == "dashscope.aliyuncs.com" \
         or host.endswith(".cn-beijing.maas.aliyuncs.com")
     if beijing_bailian and model in ("deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"):
