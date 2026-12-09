@@ -730,9 +730,12 @@ def evaluate_io(windows, rules, health):
 # /proc 中已退出进程产生 openat 失败风暴，被 syscall 探针报成
 # SYSCALL_ERROR_STORM——探针互相观测的假阳性）。名单 = build/ 下加载器名；
 # 注入程序（*_bomb / stress-ng）不在其列，真实故障不受影响。
+# python3 = dashboard / report.py 工具进程（12-09 实测：dashboard 阻塞读探针
+# 输出流被报 SYSCALL_SLOW，CPU 饱和时其线程排队被报 SCHED_DELAY）——演示机
+# 上 python3 即工具本身；若被观测系统真有 python 服务，删除本名即可。
 PROBE_DENYLIST = frozenset((
     "execsnoop", "syscall_hotspot", "cpu_hog", "io_latency",
-    "mem_pressure", "lock_contention", "net_latency",
+    "mem_pressure", "lock_contention", "net_latency", "python3",
 ))
 
 
