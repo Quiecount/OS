@@ -1,6 +1,6 @@
 """Capture six collector streams and pass each to the upstream report CLI."""
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from datetime import datetime, timezone
 import json
 import math
@@ -12,6 +12,7 @@ import sys
 import tempfile
 from threading import Event, Lock, Thread
 
+from report.independent_analysis import build_independent_report
 from report.session_diagnosis import build_report
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +113,9 @@ class Session:
         self.problems = {}
         self.diagnosis_status = "idle"
         self.diagnosis_revision = 0
+        self.independent_status = "idle"
+        self.independent_revision = 0
+        self.saved_scenes = None
 
     @property
     def events_path(self):
@@ -125,20 +129,33 @@ class Session:
     def diagnosis_path(self):
         return self.folder / "diagnosis.json"
 
-    def diagnose(self):
+    @property
+    def independent_path(self):
+        return self.folder / "independent-analysis.json"
+
+    def diagnose(self, independent=False):
+        output = self.independent_path if independent else self.diagnosis_path
         try:
-            source = json.loads(self.report_path.read_text(encoding="utf-8"))
-            report = build_report(source, self.folder.name, self.incomplete)
-            temporary = self.diagnosis_path.with_suffix(".tmp")
+            if independent:
+                paths = {scene: self.scene_path(scene) for scene in LOADERS}
+                report = build_independent_report(paths, self.folder.name, self.mode)
+            else:
+                source = json.loads(self.report_path.read_text(encoding="utf-8"))
+                report = build_report(source, self.folder.name, self.incomplete)
+            temporary = output.with_suffix(".tmp")
             temporary.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
-            temporary.replace(self.diagnosis_path)
-        except (ValueError, TypeError, KeyError, OSError):
+            temporary.replace(output)
+        except (ValueError, TypeError, KeyError, OSError, OverflowError, RecursionError):
             status = "failed"
         else:
             status = "complete"
         with self.lock:
-            self.diagnosis_status = status
-            self.diagnosis_revision += 1
+            if independent:
+                self.independent_status = status
+                self.independent_revision += 1
+            else:
+                self.diagnosis_status = status
+                self.diagnosis_revision += 1
 
     def scene_path(self, scene):
         return self.folder / (scene + ".jsonl")
@@ -210,7 +227,10 @@ class Session:
                 "report_ready": self.status in {"complete", "failed"} and self.report_path.is_file(),
                 "diagnosis_status": self.diagnosis_status,
                 "diagnosis_revision": self.diagnosis_revision,
-                "scenes": scenes, "incidents": self.incidents,
+                "independent_status": self.independent_status,
+                "independent_revision": self.independent_revision,
+                "scenes": self.saved_scenes if self.saved_scenes is not None else scenes,
+                "incidents": self.incidents,
             }
 
     def build_reports(self):
@@ -262,40 +282,52 @@ class Session:
 
 
 class Dashboard:
-    def __init__(self, baseline):
+    def __init__(self, baseline, output=None):
         self.baseline = baseline
+        self.output = OUTPUT if output is None else output
         self.lock = Lock()
         self.session = None
 
     def folder(self):
-        OUTPUT.mkdir(parents=True, exist_ok=True)
-        return Path(tempfile.mkdtemp(prefix="session-", dir=OUTPUT))
+        self.output.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix="session-", dir=self.output))
 
     def require_idle(self):
         if self.session and self.session.status in {"running", "stopping", "analyzing"}:
             raise RuntimeError("请先结束正在进行的采集与分析")
-        if self.session and self.session.diagnosis_status == "running":
+        if self.session and "running" in (self.session.diagnosis_status, self.session.independent_status):
             raise RuntimeError("诊断报告生成后可开始新的采集或回放")
 
-    def start_diagnosis(self, identifier):
+    def start_diagnosis(self, identifier, independent=False):
         with self.lock:
             session = self.session
             if session is None or identifier != session.folder.name:
                 raise RuntimeError("当前会话已变更。刷新后查看新会话")
             with session.lock:
-                if session.status not in {"complete", "failed"} or not session.report_path.is_file():
-                    raise RuntimeError("请等待规则诊断完成")
-                if session.diagnosis_status == "running":
+                input_path = session.events_path if independent else session.report_path
+                if session.status not in {"complete", "failed"} or not input_path.is_file():
+                    raise RuntimeError("请等待会话采集与处理完成")
+                status = session.independent_status if independent else session.diagnosis_status
+                if status == "running":
                     return
-                session.diagnosis_status = "running"
-            Thread(target=session.diagnose, daemon=True).start()
+                if "running" in (session.diagnosis_status, session.independent_status):
+                    raise RuntimeError("另一项分析正在进行")
+                if independent:
+                    session.independent_status = "running"
+                else:
+                    session.diagnosis_status = "running"
+            Thread(target=session.diagnose, args=(independent,), daemon=True).start()
 
-    def diagnosis(self):
+    def diagnosis(self, independent=False):
         with self.lock:
             session = self.session
-            if session and session.diagnosis_status == "complete":
+            if not session:
+                return None
+            status = session.independent_status if independent else session.diagnosis_status
+            path = session.independent_path if independent else session.diagnosis_path
+            if status == "complete":
                 try:
-                    return json.loads(session.diagnosis_path.read_text(encoding="utf-8"))
+                    return json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     return None
         return None
@@ -311,12 +343,13 @@ class Dashboard:
             self.session = session
             Thread(target=self.capture, args=(session, selected, duration), daemon=True).start()
 
-    def collect(self, session, scene, duration):
+    def collect(self, session, scene, duration, sink=None):
         loader = ROOT / "build" / LOADERS[scene]
         command = ["stdbuf", "-oL", str(loader), "--duration", str(duration)]
         log = session.folder / (scene + ".log")
         try:
-            with log.open("wb") as stderr, session.scene_path(scene).open("wb") as stream:
+            output = session.scene_path(scene).open("wb") if sink is None else nullcontext()
+            with output as stream, log.open("wb") as stderr:
                 with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=stderr) as child:
                     done = Event()
                     monitor = Thread(target=watch_stop, args=(child, session.stop_requested, done), daemon=True)
@@ -324,14 +357,20 @@ class Dashboard:
                     try:
                         for line in child.stdout:
                             try:
+                                if len(line) > MAX_RECORD:
+                                    raise ValueError("单条记录过长")
                                 row = parse_row(line)
                             except (ValueError, RecursionError, OverflowError):
                                 with session.lock:
                                     session.read_errors += 1
                                 continue
-                            stream.write(line.rstrip(b"\r\n") + b"\n")
-                            with session.lock:
-                                session.add(row)
+                            record = line.rstrip(b"\r\n") + b"\n"
+                            if sink is None:
+                                stream.write(record)
+                                with session.lock:
+                                    session.add(row)
+                            else:
+                                sink(record, row, scene)
                         code = child.wait()
                     finally:
                         done.set()
@@ -348,15 +387,19 @@ class Dashboard:
             worker.start()
         for worker in workers:
             worker.join()
+        self.finish(session, scenes, merge=True)
+
+    def finish(self, session, scenes, merge=False):
         with session.lock:
             session.status = "analyzing"
         try:
-            with session.events_path.open("wb") as output:
-                for scene in scenes:
-                    source = session.scene_path(scene)
-                    if source.is_file():
-                        with source.open("rb") as stream:
-                            shutil.copyfileobj(stream, output)
+            if merge:
+                with session.events_path.open("wb") as output:
+                    for scene in scenes:
+                        source = session.scene_path(scene)
+                        if source.is_file():
+                            with source.open("rb") as stream:
+                                shutil.copyfileobj(stream, output)
             problems = {**session.problems, **session.build_reports()}
             error = "\n".join(f"{scene} · {reason.strip()}" for scene, reason in problems.items())
         except (ValueError, OSError) as failure:
@@ -415,12 +458,13 @@ class Dashboard:
                 shutil.rmtree(session.folder)
                 raise
             self.session = session
+            return session
 
     def replay_session(self, name):
         """按会话名回放历史采集（场景页「历史诊断」点击载入）。"""
-        if not name.startswith("session-") or "/" in name or ".." in name:
+        if not name.startswith("session-") or not name[8:].replace("_", "").isalnum():
             raise ValueError("无效会话名")
-        source = OUTPUT / name / "events.jsonl"
+        source = self.output / name / "events.jsonl"
         if not source.is_file():
             raise ValueError("会话记录不存在")
         with source.open("rb") as stream:
@@ -429,9 +473,9 @@ class Dashboard:
     def history(self):
         """历史会话清单：每个会话各场景的异常摘要（场景页「历史诊断」数据源）。"""
         items = []
-        if not OUTPUT.is_dir():
+        if not self.output.is_dir():
             return items
-        for folder in sorted(OUTPUT.glob("session-*"), reverse=True):
+        for folder in sorted(self.output.glob("session-*"), key=lambda item: item.stat().st_mtime, reverse=True):
             report_path = folder / "report.json"
             if not report_path.is_file():
                 continue

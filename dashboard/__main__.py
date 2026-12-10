@@ -5,9 +5,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
-from urllib.parse import urlsplit
+import ssl
+from threading import Thread
+from urllib.parse import parse_qs, urlsplit
 
-from .capture import Dashboard, LOADERS, ROOT
+from .capture import Dashboard, LOADERS, OUTPUT, ROOT
+from .devices import Devices, MAX_BATCH, MAX_CAPTURE
 
 STATIC = Path(__file__).with_name("static")
 RULES_DIR = ROOT / "analysis" / "rules"
@@ -81,6 +84,14 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def selected(self, query):
+        identifier = parse_qs(query).get("device", ["local"])[0]
+        try:
+            return self.server.devices.dashboard_for(identifier)
+        except KeyError:
+            self.json(HTTPStatus.NOT_FOUND, {"error": "设备不存在"})
+            return None
+
     def do_GET(self):
         if not self.authorized():
             return
@@ -91,18 +102,29 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(HTTPStatus.OK, (STATIC / name).read_bytes(), content_type)
         elif path == "/favicon.ico":
             self.reply(HTTPStatus.NO_CONTENT, b"", "image/x-icon")
-        elif path == "/api/state":
-            self.json(HTTPStatus.OK, self.server.dashboard.snapshot())
+        elif path == "/api/devices":
+            self.json(HTTPStatus.OK, self.server.devices.list())
         elif path == "/api/rules":
             self.json(HTTPStatus.OK, {"rules": load_rules_conf()})
+        elif path.startswith("/api/"):
+            dashboard = self.selected(url.query)
+            if dashboard is not None:
+                self.get_capture(path, url.query, dashboard)
+        else:
+            self.json(HTTPStatus.NOT_FOUND, {"error": "页面不存在"})
+
+    def get_capture(self, path, query, dashboard):
+        if path == "/api/state":
+            self.json(HTTPStatus.OK, dashboard.snapshot())
         elif path == "/api/history":
-            self.json(HTTPStatus.OK, {"sessions": self.server.dashboard.history()})
-        elif path == "/api/diagnosis":
-            report = self.server.dashboard.diagnosis()
+            self.json(HTTPStatus.OK, {"sessions": dashboard.history()})
+        elif path in {"/api/diagnosis", "/api/independent-analysis"}:
+            independent = path == "/api/independent-analysis"
+            report = dashboard.diagnosis(independent=independent)
             if report is None:
                 self.json(HTTPStatus.NOT_FOUND, {"error": "诊断报告尚未生成"})
-            elif url.query == "download=1":
-                filename = "osmedic-diagnosis.txt"
+            elif parse_qs(query).get("download") == ["1"]:
+                filename = "osmedic-independent-analysis.txt" if independent else "osmedic-diagnosis.txt"
                 self.reply(HTTPStatus.OK, report["text"].encode("utf-8"),
                            "text/plain; charset=utf-8",
                            (("Content-Disposition", f'attachment; filename="{filename}"'),))
@@ -110,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(HTTPStatus.OK, report)
         elif path in {"/api/export", "/api/report"}:
             is_report = path == "/api/report"
-            capture = self.server.dashboard.download("report" if is_report else "events")
+            capture = dashboard.download("report" if is_report else "events")
             if capture:
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/json" if is_report else "application/x-ndjson")
@@ -129,10 +151,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized(write=True):
             return
-        path = urlsplit(self.path).path
-        dashboard = self.server.dashboard
-        if path not in {"/api/start", "/api/stop", "/api/replay", "/api/diagnosis"}:
+        url = urlsplit(self.path)
+        path = url.path
+        if path == "/api/enroll":
+            try:
+                body = self.read_json(1024)
+                self.json(HTTPStatus.CREATED, self.server.devices.create_code(body.get("name")))
+            except RuntimeError as error:
+                self.json(HTTPStatus.CONFLICT, {"error": str(error)})
+            except (ValueError, OSError, RecursionError) as error:
+                self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        if path not in {"/api/start", "/api/stop", "/api/replay", "/api/diagnosis",
+                        "/api/independent-analysis"}:
             self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
+            return
+        dashboard = self.selected(url.query)
+        if dashboard is None:
             return
         try:
             limit = MAX_UPLOAD if path == "/api/replay" else 1024
@@ -167,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == "/api/stop":
                     dashboard.stop()
                 else:
-                    dashboard.start_diagnosis(body.get("session"))
+                    dashboard.start_diagnosis(body.get("session"), independent=path == "/api/independent-analysis")
                     self.json(HTTPStatus.ACCEPTED, {"ok": True})
                     return
             self.json(HTTPStatus.OK, {"ok": True})
@@ -176,23 +211,131 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError, RecursionError) as error:
             self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 
+    def read_body(self, content_type, limit):
+        length = int(self.headers.get("Content-Length", "0"))
+        if self.headers.get_content_type() != content_type or not 0 < length <= limit:
+            raise ValueError("请求格式或文件大小无效")
+        payload = self.rfile.read(length)
+        if len(payload) != length:
+            raise ValueError("请求内容不完整")
+        return payload
+
+    def read_json(self, limit):
+        body = json.loads(self.read_body("application/json", limit))
+        if not isinstance(body, dict):
+            raise ValueError("无效请求")
+        return body
+
+
+class AgentHandler(Handler):
+    """The network-facing listener has no access to dashboard APIs."""
+
+    def do_GET(self):
+        self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        path = url.path
+        if self.headers.get("Origin") or path not in {"/agent/enroll", "/agent/poll", "/agent/batch", "/agent/finish"}:
+            self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
+            return
+        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+        try:
+            if scheme != "Bearer" or not 1 <= len(token) <= 128:
+                raise PermissionError("采集端身份无效")
+            if path == "/agent/enroll":
+                body = self.read_json(2048)
+                identifier = self.server.devices.register(token, body.get("token"), body.get("hostname"), body.get("kernel"))
+                self.json(HTTPStatus.OK, {"device": identifier})
+                return
+            query = parse_qs(url.query)
+            device = self.server.devices.authenticate(self.headers.get("X-Device", ""), token)
+            if path == "/agent/batch":
+                identifier = query.get("session", [""])[0]
+                offset = int(query.get("offset", ["-1"])[0])
+                if not 0 <= offset <= MAX_CAPTURE:
+                    raise ValueError("采集偏移无效")
+                payload = self.read_body("application/x-ndjson", MAX_BATCH)
+                self.json(HTTPStatus.OK, {"offset": device.ingest(identifier, offset, payload)})
+                return
+            body = self.read_json(12288)
+            if path == "/agent/poll":
+                ready, problem = body.get("ready"), body.get("problem", "")
+                if type(ready) is not bool or not isinstance(problem, str) or len(problem) > 500:
+                    raise ValueError("无效的心跳")
+                self.json(HTTPStatus.OK, {"job": device.heartbeat(ready, problem)})
+            else:
+                offset, errors, problems = body.get("offset"), body.get("read_errors"), body.get("problems")
+                if (type(offset) is not int or not 0 <= offset <= MAX_CAPTURE or type(errors) is not int
+                        or not 0 <= errors <= 2**31 - 1 or not isinstance(problems, dict)
+                        or not all(isinstance(value, str) and len(value) <= 700 for value in problems.values())):
+                    raise ValueError("采集结果无效")
+                device.finish_job(body.get("session"), offset, problems, errors)
+                self.json(HTTPStatus.OK, {"ok": True})
+        except PermissionError as error:
+            self.json(HTTPStatus.UNAUTHORIZED, {"error": str(error)})
+        except RuntimeError as error:
+            self.json(HTTPStatus.CONFLICT, {"error": str(error)})
+        except (OSError, ValueError, RecursionError) as error:
+            self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+
+
+def address_parts(address):
+    url = urlsplit(address)
+    if (url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password
+            or url.path not in {"", "/"} or url.query or url.fragment or url.port == 0
+            or (url.scheme == "http" and url.hostname not in {"127.0.0.1", "localhost"})):
+        raise ValueError("接入地址须为 HTTPS 根地址，HTTP 仅支持本机测试")
+    return url
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--baseline", type=Path, help="新版 analysis/baseline.py 生成的基线 JSON")
+    parser.add_argument("--state-dir", type=Path, default=OUTPUT / "devices")
+    parser.add_argument("--agent-address", help="显示给队友的采集端访问地址。省略时关闭接入")
+    parser.add_argument("--agent-host", default="127.0.0.1", help="采集端监听 IPv4 地址")
+    parser.add_argument("--agent-port", type=int, default=8766)
+    parser.add_argument("--agent-cert", type=Path)
+    parser.add_argument("--agent-key", type=Path)
     args = parser.parse_args()
     baseline = args.baseline.resolve() if args.baseline else None
     if baseline and not baseline.is_file():
         parser.error("指定的基线文件不存在")
     dashboard = Dashboard(baseline)
+    tls = None
+    if args.agent_address:
+        try:
+            address = address_parts(args.agent_address)
+            if args.agent_cert and args.agent_key and address.scheme == "https":
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_2
+                tls.load_cert_chain(args.agent_cert, args.agent_key)
+            elif not (args.agent_host == "127.0.0.1" and address.scheme == "http"
+                      and not args.agent_cert and not args.agent_key):
+                raise ValueError("跨机接入需要 HTTPS 证书和私钥")
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    devices = Devices(args.state_dir.resolve(), dashboard, args.agent_address)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as httpd:
-        httpd.dashboard = dashboard
+        httpd.devices = devices
+        agent_server = None
+        if args.agent_address:
+            agent_server = ThreadingHTTPServer((args.agent_host, args.agent_port), AgentHandler)
+            agent_server.devices = devices
+            if tls:
+                agent_server.socket = tls.wrap_socket(agent_server.socket, server_side=True, do_handshake_on_connect=False)
+            Thread(target=agent_server.serve_forever, daemon=True).start()
         print(f"osmedic dashboard http://127.0.0.1:{httpd.server_port}", flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
             dashboard.stop()
+        finally:
+            if agent_server:
+                agent_server.shutdown()
+                agent_server.server_close()
 
 
 if __name__ == "__main__":

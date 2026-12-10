@@ -218,7 +218,13 @@ def _call(base, model, key, items):
                 },
             },
         }
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return _parse_content(chat_content(base, key, payload), items)
+
+
+def chat_content(base, key, payload):
+    """共用模型传输。调用方负责生成和验证各自的消息结构。"""
+    _check_url(base)
+    body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     request = urllib.request.Request(
         base + "/chat/completions", data=body,
         headers={"Authorization": "Bearer " + key,
@@ -227,8 +233,7 @@ def _call(base, model, key, items):
         raw = response.read(MAX_RESPONSE_BYTES + 1)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError("response_oversize")
-    content = json.loads(raw)["choices"][0]["message"]["content"]
-    return _parse_content(content, items)
+    return json.loads(raw)["choices"][0]["message"]["content"]
 
 
 def _unavailable(anomalies, reason):

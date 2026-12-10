@@ -1,0 +1,24 @@
+[Unit]
+Description=OSMedic eBPF collector
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/osmedic-agent/config.json
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/libexec/osmedic-agent
+ExecStart=/usr/bin/osmedic-agent run
+Restart=on-failure
+RestartSec=5s
+StateDirectory=osmedic-agent
+StateDirectoryMode=0700
+UMask=0077
+LimitMEMLOCK=infinity
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

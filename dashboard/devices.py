@@ -1,0 +1,337 @@
+"""Device enrollment and a separate capture session per remote collector."""
+
+from collections import defaultdict
+from contextlib import ExitStack
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+import secrets
+from threading import Lock, Thread
+from time import time
+
+from .capture import Dashboard, LOADERS, MAX_RECORD, Session, parse_row, stream_scene
+
+
+ONLINE_FOR = 30
+RECOVER_FOR = 90
+MAX_BATCH = 512 * 1024
+MAX_CAPTURE = 128 * 1024 * 1024
+CODE_LIFETIME = 600
+ACTIVE = {"running", "stopping", "analyzing"}
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def write_private(path, value):
+    temporary = path.with_suffix(".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        json.dump(value, stream, ensure_ascii=False)
+    temporary.replace(path)
+
+
+def label(value, limit):
+    if not isinstance(value, str) or not 0 < len(value.strip()) <= limit:
+        raise ValueError("设备名称或系统信息无效")
+    value = value.strip()
+    if not value.isprintable():
+        raise ValueError("设备信息含有无效字符")
+    return value
+
+
+class RemoteDashboard(Dashboard):
+    def __init__(self, output):
+        # A local baseline is not representative of a remote kernel or workload.
+        super().__init__(None, output)
+        self.last_seen = 0
+        self.ready = False
+        self.problem = ""
+        self.job = None
+        self.restore()
+
+    def restore(self):
+        for folder in sorted(self.output.glob("session-*"), key=lambda path: path.stat().st_mtime, reverse=True):
+            saved, job = folder / "state.json", folder / "job.json"
+            try:
+                if not saved.is_file() and job.is_file():
+                    self.recover(folder, json.loads(job.read_text(encoding="utf-8")))
+                    return
+                state = json.loads(saved.read_text(encoding="utf-8"))
+                session = Session(saved.parent, state["mode"], state["scene"], None)
+                session.saved_scenes = state["scenes"]
+                for field in ("started_at", "finished_at", "status", "error", "incidents", "read_errors"):
+                    setattr(session, field, state[field])
+                for scene, values in session.saved_scenes.items():
+                    session.counts[scene] = values["events"]
+                for name, path in (("diagnosis", session.diagnosis_path), ("independent", session.independent_path)):
+                    if path.is_file():
+                        setattr(session, name + "_status", "complete")
+                self.session = session
+                return
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+
+    def recover(self, folder, job):
+        session = Session(folder, "live", job["scene"], None)
+        session.started_at = job["started_at"]
+        # The combined stream is the persisted record of accepted batches.
+        with session.events_path.open("rb+") as source, ExitStack() as stack:
+            targets = {key: stack.enter_context(session.scene_path(key).open("wb")) for key in LOADERS}
+            while True:
+                offset = source.tell()
+                line = source.readline(MAX_RECORD + 1)
+                if not line:
+                    break
+                if not line.endswith(b"\n") or len(line) > MAX_RECORD:
+                    source.truncate(offset)
+                    break
+                row = parse_row(line)
+                targets[stream_scene(row)].write(line)
+                session.add(row)
+        self.session = session
+        self.complete("中心服务在采集期间重启，已保留收到的记录")
+
+    def replay(self, source, length):
+        session = super().replay(source, length)
+        write_private(session.folder / "state.json", session.snapshot())
+
+    def history(self):
+        items = super().history()
+        included = {item["session"] for item in items}
+        for saved in self.output.glob("session-*/state.json"):
+            if saved.parent.name in included:
+                continue
+            try:
+                state = json.loads(saved.read_text(encoding="utf-8"))
+                scenes = {key: {"alerts": 0, "summary": "无告警", "comm": ""}
+                          for key, values in state["scenes"].items() if values["events"]}
+                if scenes:
+                    items.append({"session": saved.parent.name, "mode": state["mode"], "scenes": scenes})
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return sorted(items, key=lambda item: (self.output / item["session"]).stat().st_mtime, reverse=True)
+
+    def online(self, now):
+        return now - self.last_seen < ONLINE_FOR
+
+    def summary(self):
+        with self.lock:
+            self.expire(time())
+            session = self.session
+            return {
+                "online": self.online(time()), "ready": self.ready, "problem": self.problem,
+                "last_seen": datetime.fromtimestamp(self.last_seen, timezone.utc).isoformat() if self.last_seen else None,
+                "capture_status": session.status if session else "idle",
+                "queued": bool(self.job and not self.job["delivered"]),
+            }
+
+    def snapshot(self):
+        with self.lock:
+            self.expire(time())
+        return super().snapshot()
+
+    def start(self, scene, duration):
+        with self.lock:
+            now = time()
+            self.expire(now)
+            if not self.online(now):
+                raise RuntimeError("设备离线，无法开始采集")
+            if not self.ready:
+                raise RuntimeError(self.problem or "采集端尚未就绪")
+            self.require_idle()
+            session = Session(self.folder(), "live", scene, None)
+            session.events_path.touch()
+            write_private(session.folder / "job.json", {"scene": scene, "started_at": session.started_at})
+            self.session = session
+            self.job = {"id": session.folder.name, "scene": scene, "duration": duration,
+                        "expires": now + duration + RECOVER_FOR, "delivered": False}
+
+    def stop(self):
+        with self.lock:
+            if self.job:
+                if not self.job["delivered"]:
+                    self.complete("采集开始前已取消")
+                else:
+                    with self.session.lock:
+                        self.session.status = "stopping"
+
+    def expire(self, now):
+        if self.job and (now >= self.job["expires"] or now - self.last_seen >= RECOVER_FOR):
+            self.complete("采集端失联或任务超时，已保留收到的记录")
+
+    def heartbeat(self, ready, problem):
+        with self.lock:
+            now = time()
+            self.expire(now)
+            self.last_seen, self.ready, self.problem = now, ready, problem
+            if not self.job:
+                return None
+            self.job["delivered"] = True
+            return {key: self.job[key] for key in ("id", "scene", "duration")} | {
+                "stop": self.session.status == "stopping", "offset": self.session.events_path.stat().st_size,
+            }
+
+    def ingest(self, identifier, offset, payload):
+        if not payload.endswith(b"\n") or len(payload) > MAX_BATCH:
+            raise ValueError("批次应由完整 JSONL 行组成")
+        records = defaultdict(list)
+        for line in payload.split(b"\n")[:-1]:
+            if not 0 < len(line) <= MAX_RECORD:
+                raise ValueError("采集记录超长或为空")
+            row = parse_row(line)
+            json.dumps(row, ensure_ascii=False).encode("utf-8")
+            scene = stream_scene(row)
+            if scene not in LOADERS:
+                raise ValueError("未知的采集场景")
+            records[scene].append((line + b"\n", row))
+        with self.lock:
+            self.expire(time())
+            session = self.session
+            if not self.job or self.job["id"] != identifier or not self.job["delivered"]:
+                raise RuntimeError("采集任务已结束或已变更")
+            if session.scene != "all" and records.keys() != {session.scene}:
+                raise ValueError("采集场景与任务不匹配")
+            received = session.events_path.stat().st_size
+            if offset < received and offset + len(payload) <= received:
+                with session.events_path.open("rb") as stream:
+                    stream.seek(offset)
+                    if stream.read(len(payload)) == payload:
+                        return offset + len(payload)
+            if offset != received or received + len(payload) > MAX_CAPTURE:
+                raise RuntimeError("批次偏移无效或采集记录达到上限")
+            with ExitStack() as stack:
+                targets = {key: stack.enter_context(session.scene_path(key).open("ab"))
+                           for key in records}
+                output = stack.enter_context(session.events_path.open("ab"))
+                positions = {stream: stream.tell() for stream in (*targets.values(), output)}
+                try:
+                    for key, rows in records.items():
+                        targets[key].writelines(line for line, _ in rows)
+                    output.write(payload)
+                    for stream in positions:
+                        stream.flush()
+                except OSError:
+                    for stream, position in positions.items():
+                        stream.truncate(position)
+                    raise
+            with session.lock:
+                for rows in records.values():
+                    for _, row in rows:
+                        session.add(row)
+            return received + len(payload)
+
+    def finish_job(self, identifier, offset, problems, read_errors):
+        with self.lock:
+            session = self.session
+            if not session or session.folder.name != identifier:
+                raise RuntimeError("采集会话已变更")
+            if offset != session.events_path.stat().st_size:
+                raise RuntimeError("采集记录尚未完整上传")
+            if self.job:
+                allowed = set(LOADERS) if session.scene == "all" else {session.scene}
+                if not problems.keys() <= allowed | {"agent"}:
+                    raise ValueError("采集场景与任务不匹配")
+                with session.lock:
+                    session.read_errors = read_errors
+                    session.problems.update(problems)
+                    session.incomplete.update(problems.keys() & allowed)
+                self.complete()
+
+    def complete(self, reason=None):
+        session = self.session
+        scenes = list(LOADERS) if session.scene == "all" else [session.scene]
+        with session.lock:
+            session.status = "analyzing"
+            if reason:
+                session.problems["agent"] = reason
+            if "agent" in session.problems:
+                session.incomplete.update(scenes)
+        self.job = None
+        Thread(target=self.save_finished, args=(session, scenes), daemon=True).start()
+
+    def save_finished(self, session, scenes):
+        self.finish(session, scenes)
+        try:
+            write_private(session.folder / "state.json", session.snapshot())
+        except OSError:
+            with session.lock:
+                session.status = "failed"
+                session.error = "已收到采集记录，但无法保存会话索引"
+
+
+class Devices:
+    def __init__(self, folder, local, agent_address=None):
+        self.folder = folder
+        self.local = local
+        self.agent_address = agent_address
+        self.lock = Lock()
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.registry = folder / "devices.json"
+        self.records = json.loads(self.registry.read_text(encoding="utf-8")) if self.registry.is_file() else {}
+        self.codes = {}
+        self.dashboards = {}
+
+    def dashboard_for(self, identifier="local"):
+        if identifier == "local":
+            return self.local
+        with self.lock:
+            if identifier not in self.records:
+                raise KeyError(identifier)
+            if identifier not in self.dashboards:
+                self.dashboards[identifier] = RemoteDashboard(self.folder / identifier)
+            return self.dashboards[identifier]
+
+    def create_code(self, name):
+        if not self.agent_address:
+            raise RuntimeError("中心还没有启用采集端接入")
+        name = label(name, 64)
+        with self.lock:
+            now = time()
+            self.codes = {key: item for key, item in self.codes.items() if item[1] > now}
+            if len(self.codes) >= 64:
+                raise RuntimeError("未使用的接入码过多，请等旧接入码过期")
+            code = secrets.token_urlsafe(24)
+            self.codes[digest(code)] = (name, now + CODE_LIFETIME)
+            return {"code": code, "expires_in": CODE_LIFETIME, "address": self.agent_address}
+
+    def register(self, code, token, hostname, kernel):
+        hostname, kernel = label(hostname, 120), label(kernel, 120)
+        if not isinstance(token, str) or len(token) != 43 or not token.isascii() or not token.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("设备凭据格式错误")
+        token_hash = digest(token)
+        with self.lock:
+            for identifier, record in self.records.items():
+                if secrets.compare_digest(record["secret"], token_hash):
+                    return identifier
+            code_hash = digest(code)
+            name, expires = self.codes.get(code_hash, (None, 0))
+            if time() >= expires:
+                raise PermissionError("接入码无效、已使用或已过期")
+            identifier = secrets.token_hex(16)
+            record = {"name": name, "hostname": hostname, "kernel": kernel, "secret": token_hash}
+            updated = {**self.records, identifier: record}
+            write_private(self.registry, updated)
+            self.records = updated
+            del self.codes[code_hash]
+            return identifier
+
+    def authenticate(self, identifier, token):
+        with self.lock:
+            record = self.records.get(identifier)
+            if not record or not token or not secrets.compare_digest(record["secret"], digest(token)):
+                raise PermissionError("采集端身份无效")
+        return self.dashboard_for(identifier)
+
+    def list(self):
+        local = self.local.session
+        items = [{"id": "local", "name": "中心虚拟机", "hostname": "本地采集", "kernel": "", "online": True,
+                  "ready": True, "last_seen": None, "capture_status": local.status if local else "idle"}]
+        with self.lock:
+            records = list(self.records.items())
+        for identifier, record in records:
+            public = {key: record[key] for key in ("name", "hostname", "kernel")}
+            items.append({"id": identifier, **public, **self.dashboard_for(identifier).summary()})
+        return {"devices": items, "agent_address": self.agent_address}
