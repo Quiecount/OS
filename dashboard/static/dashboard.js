@@ -266,7 +266,7 @@ function apiPath(path, device = activeDevice) {
 }
 
 function routeDevice() {
-  const route = location.hash.match(/^#device\/(local|[a-f0-9]{32})(?:\/(assistant|compare))?$/);
+  const route = location.hash.match(/^#device\/(local|[a-f0-9]{32})(?:\/(assistant|compare|ai-root))?$/);
   const next = route?.[1] || null;
   activeDevice = next;
   statusRequest++;
@@ -327,7 +327,7 @@ function renderDevices() {
 
 function render() {
   if (activeDevice) {
-    const suffix = view === "assistant" || view === "compare" ? "/" + view : "";
+    const suffix = ["assistant", "compare", "ai-root"].includes(view) ? "/" + view : "";
     const anchor = "#device/" + activeDevice + suffix;
     if (location.hash !== anchor && location.hash.startsWith("#device/" + activeDevice)) {
       history.replaceState(null, "", anchor);
@@ -398,7 +398,7 @@ function render() {
     : device?.queued ? "等待设备接收采集任务" : statuses[state.status];
   const statusText = submitting ? "正在处理" : captureStatus;
   if (byId("capture-status").textContent !== statusText) byId("capture-status").textContent = statusText;
-  const context = state.mode === "replay" ? "JSONL 回放" : "实机采集";
+  const context = state.archive ? "历史样本 · " + state.archive.slice(0, 8) : state.mode === "replay" ? "JSONL 回放" : "实机采集";
   const scopeLabel = state.scene === "all" ? "全部场景" : sceneInfo[state.scene]?.name;
   const baseline = state.mode === "live" && state.baseline_active ? " · 使用已保存基线" : "";
   const issues = state.read_errors ? " · " + state.read_errors + " 行解析失败" : "";
@@ -467,7 +467,8 @@ async function loadDiagnosis(signature) {
       status.textContent = report.summary;
       return;
     }
-    status.textContent = report.model + " · " + number.format(report.measurement_rows) + " 条测量记录";
+    status.textContent = report.model + " · " + number.format(report.measurement_rows)
+      + " 条测量记录 · " + report.findings.length + " 项候选分析 · 已核对证据编号，因果关系仍需验证";
     renderIndependentFindings(report);
   } catch {
     if (diagnosisSignature === signature) {
@@ -486,7 +487,12 @@ function renderIndependentFindings(report) {
     entry.id = "measurement-" + item.id;
     entry.tabIndex = -1;
     const subject = item.peak_subject;
-    const process = [subject.comm, subject.pid == null ? "" : "PID " + subject.pid].filter(Boolean).join(" · ");
+    const process = [
+      subject.comm, subject.pid == null ? "" : "PID " + subject.pid,
+      subject.major == null || subject.minor == null ? "" : "设备 " + subject.major + ":" + subject.minor,
+      subject.dport ? "端口 " + subject.dport : "",
+      subject.line ? item.scene + ".jsonl 第 " + subject.line + " 行" : ""
+    ].filter(Boolean).join(" · ");
     entry.textContent = item.id + " · " + (sceneInfo[item.scene]?.name || item.scene)
       + " · " + (fields[item.metric] || item.metric) + " · " + number.format(item.samples)
       + " 条样本 · 峰值 " + number.format(item.peak) + " " + item.unit + (process ? " · " + process : "");
@@ -982,7 +988,7 @@ function renderHistoryPanel(scene) {
         const button = el("button", undefined, "incident");
         button.type = "button";
         button.append(el("strong", item.session.replace("session-", "")),
-          el("small", (item.mode === "replay" ? "回放" : "实采") + " · " + info.summary +
+          el("small", (item.archive ? "历史样本" : item.mode === "replay" ? "回放" : "实采") + " · " + info.summary +
             (info.comm ? " · " + info.comm : "")));
         button.addEventListener("click", () => act("replay", { session: item.session }));
         box.append(button);

@@ -6,6 +6,7 @@ import socket
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
+from .agent_model import configure_output
 from .llm_review import MAX_PAYLOAD_BYTES, _config, chat_content
 
 
@@ -20,9 +21,10 @@ METRICS = {
     "cpu": {"cpu_percent_one_core": "单核百分比", "runq_p99_upper_us": "µs",
             "runq_samples": "次", "offcpu_completed_ms": "ms", "runq_wait_ms": "ms"},
     "io": {"delta_ns": "ns", "queue_ns": "ns", "bytes": "字节",
-           "p99_ns": "ns", "queue_p99_ns": "ns"},
+           "p99_ns": "ns", "queue_p99_ns": "ns", "requests": "区间完成次数", "slow_over_50ms": "区间慢请求次数"},
     "mem": {"faults_per_sec": "次/秒", "rss_bytes": "字节", "faults": "次",
-            "large_mmap_bytes": "字节", "large_mmap_calls": "次", "oom_events": "条 OOM 记录"},
+            "large_mmap_bytes": "字节", "large_mmap_calls": "次", "rss_delta_bytes": "字节", "available_drop_bytes": "字节",
+            "oom_events": "条 OOM 记录"},
     "lock": {"duration_ns": "ns", "offcpu_ns": "ns", "waiter_count": "线程",
              "p99_ns": "ns"},
     "net": {"duration_ns": "ns", "mean_ns": "ns", "p99_ns": "ns"},
@@ -84,7 +86,7 @@ def measurement_summary(paths):
         summaries = {}
         counts = {"measurement_rows": 0, "incomplete_rows": 0}
         with path.open(encoding="utf-8") as stream:
-            for line in stream:
+            for lineno, line in enumerate(stream, 1):
                 if not line.strip():
                     continue
                 row = json.loads(line)
@@ -97,6 +99,7 @@ def measurement_summary(paths):
                     ts = None
                 subject = {key: row[key] for key in ("pid", "tid", "id", "major", "minor", "op", "dport")
                            if type(row.get(key)) is int and 0 <= row[key] < 2**32}
+                subject["line"] = lineno
                 comm = row.get("comm")
                 if isinstance(comm, str) and re.fullmatch(r"[\w.@+:/-]{1,32}", comm, re.ASCII):
                     subject["comm"] = comm
@@ -105,10 +108,11 @@ def measurement_summary(paths):
                 found = False
                 for field in METRICS[scene]:
                     if field == "oom_events":
-                        value = 1 if row.get("event") == "oom" else None
+                        value = 1 if row.get("event") == "oom" else row.get("oom_events")
                     else:
                         value = row.get(field)
-                    if type(value) not in (int, float) or not 0 <= value <= 1e30:
+                    lower = -1e30 if field in ("rss_delta_bytes", "available_drop_bytes") else 0
+                    if type(value) not in (int, float) or not lower <= value <= 1e30:
                         continue
                     found = True
                     if field not in summaries:
@@ -123,28 +127,66 @@ def measurement_summary(paths):
     return evidence, coverage
 
 
-def parse_findings(content, evidence):
+def finding_schema(evidence):
+    text = {"type": "string"}
+    item = {"scene": {"type": "string", "enum": sorted({e["scene"] for e in evidence})},
+            "hypothesis": text,
+            "evidence_ids": {"type": "array", "items": {"type": "string", "enum": [e["id"] for e in evidence]}},
+            "next_checks": {"type": "array", "items": text}}
+    finding = {"type": "object", "properties": item, "required": list(item), "additionalProperties": False}
+    return {"type": "object", "required": ["summary", "findings"], "additionalProperties": False,
+            "properties": {"summary": text, "findings": {"type": "array", "items": finding}}}
+
+
+def _inline_ids(text):
+    # 中文无需空格。排除嵌在设备名或英文标识符中的片段。
+    return re.findall(r"(?<![a-zA-Z0-9_])E[0-9]+(?![a-zA-Z0-9_])", text)
+
+
+def parse_findings(content, evidence, *, allow_partial=False):
+    if content is None or isinstance(content, str) and not content.strip():
+        raise ValueError("empty_response")
     if not isinstance(content, str):
         raise ValueError("schema_invalid")
     text = content.strip()
     if text.startswith("```"):
         text = text.strip("`").strip().removeprefix("json").strip()
-    result = json.loads(text)
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError("invalid_json") from exc
     known = {item["id"]: item["scene"] for item in evidence}
     if (not isinstance(result, dict) or set(result) != {"summary", "findings"}
             or not valid_text(result["summary"], 1000)
             or not isinstance(result["findings"], list) or len(result["findings"]) > MAX_FINDINGS):
         raise ValueError("schema_invalid")
+    if not all(ref in known for ref in _inline_ids(result["summary"])):
+        raise ValueError("schema_invalid:invalid_reference")
+    verified = []
     for item in result["findings"]:
         if (not isinstance(item, dict) or set(item) != {"scene", "hypothesis", "evidence_ids", "next_checks"}
                 or not isinstance(item["scene"], str) or item["scene"] not in SCENES
                 or not valid_text(item["hypothesis"], 650)
-                or not isinstance(item["evidence_ids"], list) or not 1 <= len(item["evidence_ids"]) <= 8
-                or not all(isinstance(ref, str) and known.get(ref) == item["scene"]
-                           for ref in item["evidence_ids"])
                 or not isinstance(item["next_checks"], list) or len(item["next_checks"]) > 3
                 or not all(valid_text(check, 180) for check in item["next_checks"])):
             raise ValueError("schema_invalid")
+        refs = item["evidence_ids"]
+        mentioned = _inline_ids(" ".join([item["hypothesis"], *item["next_checks"]]))
+        if (not isinstance(refs, list) or not 1 <= len(refs) <= 8
+                or not all(isinstance(ref, str) and known.get(ref) == item["scene"] for ref in refs + mentioned)
+                or len(set(refs + mentioned)) > 8):
+            if allow_partial:
+                continue
+            raise ValueError("schema_invalid:invalid_reference")
+        item["evidence_ids"] = list(dict.fromkeys(refs + mentioned))
+        verified.append(item)
+    rejected = len(result["findings"]) - len(verified)
+    if rejected:
+        if not verified:
+            raise ValueError("schema_invalid:invalid_reference")
+        # 原摘要可能复述被拒绝的结论，不能沿用。
+        return {"summary": f"已保留 {len(verified)} 项，另有 {rejected} 项引用核验失败，已隐藏。",
+                "findings": verified, "rejected_count": rejected}
     return result
 
 
@@ -157,9 +199,38 @@ REASONS = {
     "no_measurements": "本会话没有可用于独立分析的采集指标。",
     "context_budget_exceeded": "采集指标摘要超出本次模型请求预算。",
     "timeout": "模型响应超时，可以重试。",
-    "schema_invalid": "模型答复缺少可验证的证据引用，可以重试。",
+    "schema_invalid": "模型答复的字段或条数不符合报告格式，请重新分析。",
+    "invalid_json": "模型未返回完整的 JSON 报告，请重新分析。",
+    "empty_response": "模型没有返回正文，请检查模型的思考模式和输出预算。",
+    "output_truncated": "模型达到输出上限，报告被截断。请检查思考模式和输出预算。",
+    "invalid_reference": "模型引用为空、编号不存在或与场景不匹配，报告未通过核验。",
     "api_error": "模型服务调用失败，请检查配置或稍后重试。",
 }
+
+
+def _request_report(base, key, payload, evidence):
+    configure_output(payload, base, "auto", finding_schema(evidence))
+    if urlsplit(base).hostname == "open.bigmodel.cn":
+        payload["response_format"] = {"type": "json_object"}
+    allowed = {scene: [e["id"] for e in evidence if e["scene"] == scene] for scene in SCENES}
+    payload["messages"][0]["content"] += (
+        "每个场景最多一项，不要为凑数而报告正常波动。每项只能引用该场景的编号，"
+        "即使是同一进程也不能跨场景引用。各场景允许编号为 " + json.dumps(allowed)
+    )
+    for attempt in range(2):
+        try:
+            return parse_findings(chat_content(base, key, payload), evidence, allow_partial=bool(attempt))
+        except ValueError as exc:
+            reason = str(exc).removeprefix("schema_invalid:")
+            if reason not in {"output_truncated", "empty_response", "invalid_json",
+                              "schema_invalid", "invalid_reference"}:
+                raise ValueError("api_error") from exc
+            if attempt:
+                raise ValueError(reason) from exc
+            payload["max_tokens"] = 5600
+            payload["messages"][0]["content"] += (
+                "上次生成失败。" + REASONS[reason] + "请简短重写 JSON，每项只引用本场景已有的 E 编号。"
+            )
 
 
 def build_independent_report(paths, session, mode):
@@ -184,18 +255,16 @@ def build_independent_report(paths, session, mode):
                        "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                                     {"role": "user", "content": context}]}
             try:
-                if urlsplit(base).hostname == "open.bigmodel.cn":
-                    payload["response_format"] = {"type": "json_object"}
-                reply = parse_findings(chat_content(base, key, payload), evidence)
+                reply = _request_report(base, key, payload, evidence)
             except socket.timeout:
                 reason = "timeout"
             except HTTPError:
                 reason = "api_error"
             except URLError as error:
                 reason = "timeout" if isinstance(error.reason, socket.timeout) else "api_error"
-            except (ValueError, KeyError, IndexError, TypeError):
-                reason = "schema_invalid"
-            except OSError:
+            except ValueError as exc:
+                reason = str(exc) if str(exc) in REASONS else "api_error"
+            except (KeyError, IndexError, TypeError, AttributeError, OSError):
                 reason = "api_error"
             else:
                 result.update(reply, status="complete", model=model)
@@ -208,7 +277,8 @@ def build_independent_report(paths, session, mode):
                 for item in evidence:
                     if item["id"] in references:
                         lines.append(f"{item['id']} · {item['metric']}，{item['samples']} 条样本，"
-                                     f"峰值 {item['peak']} {item['unit']}")
+                                     f"峰值 {item['peak']} {item['unit']}，"
+                                     f"{item['scene']}.jsonl 第 {item['peak_subject']['line']} 行")
                 return {**result, "text": "\n".join(lines) + "\n"}
     return {**result, "status": "unavailable", "reason": reason, "summary": REASONS[reason],
             "text": REASONS[reason] + "\n"}

@@ -69,6 +69,15 @@ def tool(name, description, properties, required=()):
                        "additionalProperties": False}}}
 
 
+def configure_output(payload, base, thinking, schema):
+    bailian = (urlsplit(base).hostname or "").endswith(".aliyuncs.com")
+    if schema and bailian and payload["model"].startswith("deepseek-v4.1-flash"):
+        payload["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "diagnosis", "strict": True, "schema": schema}}
+    if thinking != "auto" or bailian:
+        payload["enable_thinking"] = thinking == "on"
+
+
 def complete(config, messages, tools, emit, deadline, schema=None):
     if not ready(config):
         raise ValueError("请先配置模型")
@@ -76,11 +85,7 @@ def complete(config, messages, tools, emit, deadline, schema=None):
                "stream": config["stream"], "max_tokens": 2800}
     if config["tools"] and tools:
         payload["tools"] = tools
-    if schema and urlsplit(config["base"]).hostname.endswith(".aliyuncs.com") and config["model"].startswith("deepseek-v4.1-flash"):
-        payload["response_format"] = {"type": "json_schema", "json_schema": {
-            "name": "diagnosis", "strict": True, "schema": schema}}
-    if config["thinking"] != "auto" or urlsplit(config["base"]).hostname.endswith(".aliyuncs.com"):
-        payload["enable_thinking"] = config["thinking"] == "on"
+    configure_output(payload, config["base"], config["thinking"], schema)
     headers = {"Content-Type": "application/json"}
     if config["key"]:
         headers["Authorization"] = "Bearer " + config["key"]

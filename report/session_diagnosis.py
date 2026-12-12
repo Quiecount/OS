@@ -18,6 +18,7 @@ UNAVAILABLE = {
     "llm_url_invalid": "服务地址无效",
     "timeout": "模型服务请求超时",
     "schema_invalid": "模型响应格式无效",
+    "output_truncated": "模型输出达到长度上限",
 }
 MAX_DETAILS = 60
 MAX_REVIEWS = 24
@@ -65,6 +66,8 @@ def build_report(source, session, incomplete=(), use_model=True):
     lines = ["系统诊断报告", f"会话  {session}",
              f"规则告警 {total} 条 · 模型已复核 {reviewed} 条 · 有分歧 {conflicts} 条", ""]
     replay = source.get("capture", {}).get("mode") == "replay"
+    if source.get("capture", {}).get("archive"):
+        lines.append("来源为旧项目归档，由历史计数与快照规则重新评估。禁止将历史 PID 用于本机操作。")
     if replay:
         lines.append("数据来源 · 历史回放。原始事件使用内核单调时钟，不显示推算的采集日期。")
     if not total:

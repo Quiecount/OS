@@ -53,6 +53,51 @@ class IndependentAnalysisTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "schema_invalid"):
             parse_findings(json.dumps({"summary": "无证据", "findings": [unsupported]}), evidence)
 
+    def test_bailian_output_and_bounded_retry(self):
+        with patch("report.independent_analysis._config",
+                   return_value=("https://dashscope.aliyuncs.com/compatible-mode/v1", "deepseek-v4.1-flash", "fake")), \
+             patch("report.independent_analysis.chat_content") as provider:
+            for response, reason in [("", "empty_response"), ("{", "invalid_json"),
+                                     (ValueError("output_truncated"), "output_truncated")]:
+                provider.reset_mock()
+                provider.side_effect = [response, response]
+                report = build_independent_report({"cpu": self.raw}, "test", "live")
+                self.assertEqual(report["reason"], reason)
+                self.assertEqual(provider.call_count, 2)
+                payload = provider.call_args.args[2]
+                self.assertFalse(payload["enable_thinking"])
+                self.assertEqual(payload["response_format"]["type"], "json_schema")
+            provider.side_effect = ["", json.dumps({"summary": "证据不足", "findings": []})]
+            report = build_independent_report({"cpu": self.raw}, "test", "live")
+            self.assertEqual(report["status"], "complete")
+
+    def test_inline_ids_are_checked_and_linked(self):
+        evidence = [{"id": "E1", "scene": "cpu"}, {"id": "E2", "scene": "cpu"},
+                    {"id": "E3", "scene": "lock"}]
+        def parse(text):
+            item = dict(scene="cpu", hypothesis=text, evidence_ids=["E1"], next_checks=[])
+            return parse_findings(json.dumps(dict(summary="结果", findings=[item])), evidence)
+        result = parse("核对E1/E2和 E2，设备 NVME3")
+        self.assertEqual(result["findings"][0]["evidence_ids"], ["E1", "E2"])
+        with self.assertRaisesRegex(ValueError, "invalid_reference"):
+            parse("错误引用 E3")
+
+    def test_cross_scene_references_never_reach_report(self):
+        item = dict(scene="cpu", hypothesis="计算负载", evidence_ids=["E1"], next_checks=[])
+        bad = dict(item, scene="mem", hypothesis="错误归因")
+        with patch("report.independent_analysis._config", return_value=("https://test.invalid", "test", "fake")), \
+             patch("report.independent_analysis.chat_content") as provider:
+            provider.return_value = json.dumps({"summary": "错误归因", "findings": [item, bad]})
+            report = build_independent_report({"cpu": self.raw}, "test", "live")
+            self.assertEqual(provider.call_count, 2)
+            self.assertEqual(report["findings"], [item])
+            self.assertEqual(report["rejected_count"], 1)
+            self.assertNotIn("错误归因", report["text"])
+            self.assertIn("cpu.jsonl 第 1 行", report["text"])
+            provider.return_value = json.dumps({"summary": "错误归因", "findings": [bad]})
+            report = build_independent_report({"cpu": self.raw}, "test", "live")
+            self.assertEqual(report["reason"], "invalid_reference")
+
     def test_missing_model_and_missing_measurements_are_distinct(self):
         with patch("report.independent_analysis._config", return_value=("", "", "")), \
              patch("report.independent_analysis.chat_content") as provider:

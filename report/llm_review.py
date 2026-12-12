@@ -239,7 +239,10 @@ def chat_content(base, key, payload):
         raw = response.read(MAX_RESPONSE_BYTES + 1)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError("response_oversize")
-    return json.loads(raw)["choices"][0]["message"]["content"]
+    choice = json.loads(raw)["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise ValueError("output_truncated")
+    return choice["message"]["content"]
 
 
 def _unavailable(anomalies, reason):
