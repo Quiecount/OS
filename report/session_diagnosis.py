@@ -21,7 +21,9 @@ UNAVAILABLE = {
 }
 MAX_DETAILS = 60
 MAX_REVIEWS = 24
-REVIEWS_PER_REQUEST = 8
+# 12-09 实测 glm-4-flash 免费档 ≈10.5s/条：8 条/批 ≈84s 逼近超时线，
+# 改 4 条/批 ≈42s（配合 llm_review TIMEOUT_SECONDS=90 留 2 倍余量）
+REVIEWS_PER_REQUEST = 4
 
 
 def select_across_scenes(groups, budget):

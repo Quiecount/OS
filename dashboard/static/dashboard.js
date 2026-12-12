@@ -24,6 +24,36 @@ const types = {
 };
 const statuses = { idle: "等待采集", running: "采集中", stopping: "正在结束采集", analyzing: "规则引擎正在生成报告", complete: "采集已结束", failed: "采集失败" };
 const severities = { high: "高", medium: "中", warning: "提示", low: "低" };
+const severityOrder = { high: 3, medium: 2, warning: 1, low: 0 };
+const severityColors = { high: "#9b3e20", medium: "#bd5e36", warning: "#b7892b", low: "#587166" };
+const sceneColors = { syscall: "#435fb7", cpu: "#9b3e20", io: "#287653", mem: "#b7892b", lock: "#7a4b9e", net: "#2a7f62" };
+/* 判定规则触发逻辑说明（与 analysis/rules/*.conf 注释、开发指南对齐；自 web 观测台并入） */
+const sceneProse = {
+  syscall: "双层判定：C 检测器 1s 窗初筛（频率 ≥1000/s 且 ≥基线×10 且进入 Top-N；单次均值 >10ms 且 ≥20 样本，排除预期等待调用；每窗 ≥50 次且错误占比 ≥30%，排除内核重启码），引擎 10s 窗裁决持续性。",
+  cpu: "双层判定：C 检测器 1s 窗初筛（单核 >80% 持续 10s，/proc 差值口径；runqlat P99 > 基线×5 且 ≥20 样本，稀疏进程跨窗累积；线程竞争 = futex+切换速率合取），引擎 10s 窗裁决连续性。",
+  io: "平均量阈值（规模无关）+ 尾延迟占比双口径：下发→完成均值、入队→下发均值独立判定；超阈样本占比抓重尾分布的尾延迟（平均值抓不住）；小样本不判定，防误报。",
+  mem: "双层判定：C 检测器 1s 窗初筛（缺页率 > 基线×5，默认阈值 5000 次/s），引擎 10s 窗裁决持续性；OOM_KILL 为点事件，不受持续性过滤。已知缺口：回收压力（vmscan/kswapd）未观测。",
+  lock: "合取触发 + 排除器：并发等待线程数与累计等待同时超阈才触发；排除周期性睡眠（timeout 占比）与调度延迟主导（off-CPU 一致率）；waiter_count 机器无关，判定权重最高。",
+  net: "平均延迟阈值（规模无关，环回标定）：请求-响应平均延迟超阈且样本数足够，连续多窗触发；不用总量阈值（会随请求数线性膨胀导致高频基线误报）。",
+};
+const ruleLabels = {
+  window_seconds: "判定窗口（秒）",
+  consecutive_windows: "持续窗口数（连续触发才裁决）",
+  waiter_count: "并发等待线程数下限",
+  wait_total_ms: "累计等待阈值（ms）",
+  timeout_ratio_max: "timeout 占比上限（排除周期性睡眠）",
+  offcpu_wait_ratio_min: "off-CPU 一致率下限（排除调度延迟主导）",
+  stack_valid_ratio_min: "栈有效率下限",
+  io_min_samples: "最小完成样本数",
+  service_avg_ms: "服务段均值阈值（ms）",
+  queue_avg_ms: "排队段均值阈值（ms）",
+  queue_min_samples: "排队最小配对样本数",
+  aio_min_samples: "AIO 最小样本数",
+  aio_reap_avg_ms: "AIO 取回均值阈值（ms）",
+  over_ratio: "超阈样本占比阈值（尾延迟口径）",
+  request_count: "最小请求数",
+  latency_avg_ms: "平均延迟阈值（ms）",
+};
 const fields = {
   samples: "采样数", p99_ns: "P99", queue_p99_ns: "排队 P99", mean_ns: "平均时延",
   over_threshold_samples: "超阈值样本", threshold_ns: "阈值", top_pid: "主要进程 PID",
@@ -35,17 +65,29 @@ const fields = {
 const byId = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-let state = { status: "idle", scenes: {}, incidents: [], events: 0 };
+const emptyState = () => ({ status: "idle", scenes: {}, incidents: [], events: 0 });
+let state = emptyState();
 let scope = "all";
-let chartScene = "io";
+let view = "devices";
+let activeDevice = null;
+let devices = [];
+let deviceListSignature;
+let agentAddress = null;
+let reportTab = "rule";
 let selectedId;
+let rcSelected;
+let rpSelected;
+let rulesCache = null;
+let historyCache = { key: "", sessions: null };
 let incidentSignature;
 let detailSignature;
 let diagnosisSignature;
 let actionError = "";
 let submitting = false;
 let statusRequest = 0;
+let routeRevision = 0;
 let online = false;
+let connectionFailed = false;
 
 function el(tag, text, cssClass) {
   const node = document.createElement(tag);
@@ -65,15 +107,92 @@ function asText(value) {
 
 function selectScope(key) {
   scope = key;
+  view = "overview";
   if (key !== "all") {
-    chartScene = key;
-    byId("chart-scene").value = key;
     if (!isActive()) byId("capture-scene").value = key;
   } else if (!isActive()) {
     byId("capture-scene").value = "all";
   }
   selectedId = undefined;
   render();
+}
+
+function selectView(next) {
+  view = next;
+  render();
+}
+
+function selectReportTab(tab) {
+  reportTab = tab;
+  selectView("report");
+}
+
+function analysisButton(key, label, code, action = () => selectView(key)) {
+  const item = el("button", undefined, "nav-item");
+  item.type = "button";
+  item.dataset.view = key;
+  if (code) item.append(el("span", code, "nav-code"));
+  item.append(el("span", label));
+  item.addEventListener("click", action);
+  return item;
+}
+
+function initAnalysisNavigation() {
+  const group = el("div", undefined, "root-nav-group");
+  const submenu = el("div", undefined, "root-subnav");
+  submenu.id = "root-subnav";
+  submenu.hidden = true;
+  const toggle = analysisButton("root-menu", "根因分析", "RCA", () => open(submenu.hidden));
+  toggle.setAttribute("aria-controls", submenu.id);
+  toggle.setAttribute("aria-expanded", "false");
+  const open = (expanded) => {
+    submenu.hidden = !expanded;
+    toggle.setAttribute("aria-expanded", String(expanded));
+  };
+  for (const [key, label] of [["rootcause", "规则根因分析"], ["ai-root", "AI 根因分析"]]) {
+    submenu.append(analysisButton(key, label, null, () => {
+      open(false);
+      toggle.focus({ preventScroll: true });
+      selectView(key);
+    }));
+  }
+  group.addEventListener("pointerenter", event => {
+    if (event.pointerType === "mouse") open(true);
+  });
+  group.addEventListener("pointerleave", event => {
+    if (event.pointerType === "mouse" && !submenu.contains(document.activeElement)) open(false);
+  });
+  group.addEventListener("focusout", event => {
+    if (!group.contains(event.relatedTarget)) open(false);
+  });
+  group.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !submenu.hidden) {
+      open(false);
+      toggle.focus({ preventScroll: true });
+      event.preventDefault();
+    }
+  });
+  group.append(toggle, submenu);
+  byId("analysis-nav").append(
+    analysisButton("alerts", "告警总表", "ALT"),
+    group,
+    analysisButton("report", "诊断报告", "RPT", () => selectReportTab("rule")),
+  );
+}
+
+function initReportTabs() {
+  const keys = ["rule", "ai"];
+  const tabs = [byId("tab-rule-report"), byId("tab-ai-review")];
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectReportTab(keys[index]));
+    tab.addEventListener("keydown", event => {
+      const next = {ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1}[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectReportTab(keys[next]);
+      tabs[next].focus();
+    });
+  });
 }
 
 function initControls() {
@@ -83,9 +202,7 @@ function initControls() {
   const entries = Object.entries(sceneInfo);
   for (const [key, { name }] of entries) {
     capture.add(makeOption(key, name));
-    byId("chart-scene").add(makeOption(key, name));
   }
-  byId("chart-scene").value = chartScene;
 
   for (const [key, { name, code }] of [["all", { name: "诊断总览", code: "ALL" }], ...entries]) {
     const item = el("button", undefined, "nav-item");
@@ -95,6 +212,8 @@ function initControls() {
     item.addEventListener("click", () => selectScope(key));
     byId("scene-nav").append(item);
   }
+  initAnalysisNavigation();
+  initReportTabs();
   for (const [key, { name }] of entries) {
     const card = el("button", undefined, "scene-card");
     card.type = "button";
@@ -109,17 +228,130 @@ function isActive() {
   return ["running", "stopping", "analyzing"].includes(state.status);
 }
 
+const viewTitles = {
+  devices: ["设备列表", "选择一台虚拟机查看采集数据、告警和诊断报告"],
+  alerts: ["告警总表", "全部告警按严重度排序 · 点击行进入根因分析"],
+  rootcause: ["规则根因分析", "疑似根因、证据链、已排除和待核查事项"],
+  report: ["诊断报告", "查看本次会话的规则报告与 AI 复核记录"],
+  "ai-root": ["AI 根因分析", "基于本次会话的采集指标独立分析，并引用可核查的测量证据"],
+};
+
+function apiPath(path, device = activeDevice) {
+  const url = new URL("/api/" + path, location.origin);
+  if (device) url.searchParams.set("device", device);
+  return url.pathname + url.search;
+}
+
+function routeDevice() {
+  const next = location.hash.match(/^#device\/(local|[a-f0-9]{32})$/)?.[1] || null;
+  activeDevice = next;
+  statusRequest++;
+  routeRevision++;
+  state = emptyState();
+  view = next ? "overview" : "devices";
+  scope = "all";
+  reportTab = "rule";
+  online = false;
+  submitting = false;
+  actionError = "";
+  selectedId = rcSelected = rpSelected = undefined;
+  incidentSignature = detailSignature = diagnosisSignature = undefined;
+  historyCache = { key: "", sessions: null };
+  byId("capture-scene").value = "all";
+  byId("root-subnav").hidden = true;
+  document.querySelector("[data-view=root-menu]").setAttribute("aria-expanded", "false");
+  for (const [id, path] of [["export", "export"], ["export-report", "report"], ["download-rule-report", "report"],
+                            ["download-diagnosis", "independent-analysis?download=1"]]) {
+    byId(id).href = apiPath(path);
+  }
+  render();
+}
+
+function renderDevices() {
+  byId("show-enroll").hidden = !agentAddress;
+  byId("device-note").hidden = Boolean(agentAddress || !devices.length);
+  byId("device-table").hidden = !devices.length;
+  byId("device-count").textContent = devices.length
+    ? devices.filter(device => device.online).length + " 台在线 · " + devices.filter(device => !device.online).length + " 台离线"
+    : online ? "暂无设备" : "正在连接中心服务…";
+  const signature = JSON.stringify(devices);
+  if (deviceListSignature === signature) return;
+  deviceListSignature = signature;
+  const rows = byId("device-rows");
+  const focused = rows.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+  rows.replaceChildren(...devices.map(device => {
+    const row = el("tr");
+    const name = el("td");
+    const details = el("small", device.hostname);
+    if (device.kernel) details.append(el("span", " · " + device.kernel, "device-kernel"));
+    name.append(el("strong", device.name), details);
+    const capture = device.queued ? "等待设备接收"
+      : !device.ready && device.online ? device.problem || "未就绪"
+      : statuses[device.capture_status];
+    const action = el("td");
+    const link = el("a", "查看诊断", "line-btn");
+    link.href = "#device/" + device.id;
+    link.setAttribute("aria-label", "查看 " + device.name + " 的诊断");
+    action.append(link);
+    row.append(name, el("td", device.online ? "在线" : "离线", device.online ? "device-online" : "device-offline"),
+      el("td", capture), el("td", device.last_seen ? new Date(device.last_seen).toLocaleString("zh-CN") : "—", "device-heartbeat"),
+      action);
+    return row;
+  }));
+  if (focused) Array.from(rows.querySelectorAll("a")).find(link => link.getAttribute("href") === focused)?.focus({ preventScroll: true });
+}
+
 function render() {
-  byId("page-title").textContent = scope === "all" ? "系统诊断总览" : sceneInfo[scope].name;
-  byId("page-caption").textContent = scope === "all" ? "查看六个核心场景的异常、指标与根因证据" : sceneInfo[scope].caption;
+  for (const key of ["devices", "overview", "alerts", "rootcause", "report", "ai-root"]) {
+    byId("view-" + key).hidden = view !== key;
+  }
+  byId("diagnostic-nav").hidden = view === "devices";
+  byId("device-context").hidden = view === "devices";
+  if (view === "devices") byId("device-nav").setAttribute("aria-current", "page");
+  else byId("device-nav").removeAttribute("aria-current");
+  if (view === "overview") {
+    byId("page-title").textContent = scope === "all" ? "系统诊断总览" : sceneInfo[scope].name;
+    byId("page-caption").textContent = scope === "all" ? "查看六个核心场景的异常、指标与根因证据" : sceneInfo[scope].caption;
+  } else {
+    byId("page-title").textContent = viewTitles[view][0];
+    byId("page-caption").textContent = viewTitles[view][1];
+  }
   for (const button of byId("scene-nav").children) {
-    if (button.dataset.scene === scope) button.setAttribute("aria-current", "page");
+    if (view === "overview" && button.dataset.scene === scope) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
+  }
+  for (const button of byId("analysis-nav").querySelectorAll("[data-view]")) {
+    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  byId("analysis-nav").querySelector(".root-nav-group").dataset.active = String(
+    view === "rootcause" || view === "ai-root",
+  );
+  const device = devices.find(item => item.id === activeDevice);
+  const deviceOnline = online && Boolean(device?.online);
+  byId("current-device").textContent = device?.name || "设备诊断";
+  byId("connection").dataset.error = String(!deviceOnline);
+  byId("connection-text").textContent = !online ? "中心连接中断" : deviceOnline ? "设备在线" : "设备离线";
+  const error = actionError || state.error || (connectionFailed ? "无法连接中心服务，设备状态可能已过期。" : "")
+    || (deviceOnline && !device.ready ? device.problem : "");
+  byId("error").textContent = error || "";
+  byId("error").hidden = !error;
+  if (view === "devices") {
+    renderDevices();
+    return;
+  }
+  if (view !== "overview") {
+    if (view === "alerts") renderAlerts();
+    else if (view === "rootcause") renderRootcause();
+    else if (view === "report") renderReportTabs();
+    else renderDiagnosis();
+    return;
   }
   let totalAlerts = 0;
   for (const card of byId("scene-cards").children) {
     const key = card.dataset.scene;
     const data = state.scenes[key];
+    card.hidden = scope !== "all" && key !== scope;
     card.setAttribute("aria-pressed", String(key === scope));
     card.dataset.incomplete = String(Boolean(data?.incomplete));
     card.querySelector(".card-value").textContent = data?.events ? number.format(data.events) : "—";
@@ -128,10 +360,10 @@ function render() {
     label.classList.toggle("has-alert", Boolean(data?.incomplete || data?.alerts));
     totalAlerts += data?.alerts || 0;
   }
+  byId("scene-cards").dataset.single = String(scope !== "all");
   byId("total").textContent = number.format(state.events) + " 条事件 · " + number.format(totalAlerts) + " 条告警";
-  byId("connection").dataset.error = String(!online);
-  byId("connection-text").textContent = online ? "虚拟机已连接" : "等待连接";
-  const captureStatus = state.mode === "replay" ? "历史回放已载入" : statuses[state.status];
+  const captureStatus = state.mode === "replay" ? "历史回放已载入"
+    : device?.queued ? "等待设备接收采集任务" : statuses[state.status];
   const statusText = submitting ? "正在处理" : captureStatus;
   if (byId("capture-status").textContent !== statusText) byId("capture-status").textContent = statusText;
   const context = state.mode === "replay" ? "JSONL 回放" : "实机采集";
@@ -140,39 +372,50 @@ function render() {
   const issues = state.read_errors ? " · " + state.read_errors + " 行解析失败" : "";
   byId("session-note").textContent = state.started_at ? context + " · " + scopeLabel + baseline + issues
     : "选择场景与时长，或导入已有采集记录";
-  const diagnosing = state.diagnosis_status === "running";
-  byId("start").disabled = !online || submitting || isActive() || diagnosing;
+  const diagnosing = state.diagnosis_status === "running" || state.independent_status === "running";
+  byId("start").disabled = !deviceOnline || !device.ready || submitting || isActive() || diagnosing;
   byId("stop").disabled = !online || submitting || state.status !== "running";
   byId("replay").disabled = !online || submitting || isActive() || diagnosing;
   byId("capture-scene").disabled = isActive();
   byId("capture-duration").disabled = isActive();
   byId("export").hidden = !state.download_ready;
   byId("export-report").hidden = !state.report_ready;
-  const error = actionError || state.error;
-  byId("error").textContent = error || "";
-  byId("error").hidden = !error;
   renderDiagnosis();
+  renderDistribution();
+  renderSceneExtras();
   renderChart();
   renderIncidents(scope === "all" ? totalAlerts : (state.scenes[scope]?.alerts || 0));
 }
 
 function renderDiagnosis() {
-  const status = state.diagnosis_status || "idle";
-  const signature = state.session + "/" + state.diagnosis_revision + "/" + status;
+  const status = state.independent_status || "idle";
+  const signature = activeDevice + "/" + state.session + "/" + state.independent_revision + "/" + status + "/" + state.download_ready;
+  if (view === "ai-root" || (view === "report" && reportTab === "ai")) {
+    const slot = byId(view === "ai-root" ? "ai-root-slot" : "report-ai-slot");
+    const panel = byId("diagnosis-panel");
+    if (panel.parentNode !== slot) slot.append(panel);
+    byId("diagnosis-title").textContent = view === "ai-root" ? "独立分析结果" : "AI 复核结果";
+  }
   const button = byId("generate-diagnosis");
-  byId("diagnosis-panel").hidden = !state.report_ready;
-  button.disabled = !online || submitting || status === "running";
-  button.textContent = status === "complete" ? "重新生成" : "生成诊断报告";
+  const overviewButton = byId("generate-diagnosis-overview");
+  const busy = status === "running" || state.diagnosis_status === "running";
+  overviewButton.hidden = !state.download_ready;
+  overviewButton.disabled = !online || submitting || busy;
+  overviewButton.textContent = status === "complete" ? "查看 AI 复核" : "生成 AI 复核";
+  button.disabled = !online || submitting || busy || !state.download_ready;
+  button.textContent = {
+    idle: "生成独立分析", running: "正在分析", complete: "重新分析", failed: "重试分析",
+  }[status];
   if (diagnosisSignature === signature) return;
   diagnosisSignature = signature;
   byId("diagnosis-document").hidden = true;
-  byId("diagnosis-document").textContent = "";
+  byId("diagnosis-document").replaceChildren();
   byId("download-diagnosis").hidden = true;
   const messages = {
-    idle: "汇总本次会话的根因、证据和排查建议。已配置模型时会发起复核。",
-    running: "正在生成本次会话的诊断报告…",
-    complete: "正在读取报告…",
-    failed: "报告生成失败，可以重试。",
+    idle: state.download_ready ? "用本次会话的测量记录生成独立分析。" : "完成采集或回放后，可生成独立分析。",
+    running: "正在分析采集数据并核对证据引用…",
+    complete: "正在读取分析结果…",
+    failed: "无法生成独立分析，可以重试。",
   };
   byId("diagnosis-status").textContent = messages[status];
   if (status === "complete") loadDiagnosis(signature);
@@ -180,42 +423,123 @@ function renderDiagnosis() {
 
 async function loadDiagnosis(signature) {
   try {
-    const response = await fetch("/api/diagnosis");
+    const response = await fetch(apiPath("independent-analysis"));
     if (!response.ok) throw new Error();
     const report = await response.json();
     if (diagnosisSignature !== signature || state.session !== report.session) return;
-    byId("diagnosis-status").textContent =
-      "规则告警 " + number.format(report.total) + " 条 · 模型已复核 " +
-      number.format(report.reviewed) + " 条 · 待复核分歧 " + number.format(report.conflicts) + " 条";
-    byId("diagnosis-document").textContent = report.text;
-    byId("diagnosis-document").hidden = false;
-    byId("download-diagnosis").hidden = false;
+    const status = byId("diagnosis-status");
+    if (report.status !== "complete") {
+      status.textContent = report.summary;
+      return;
+    }
+    status.textContent = report.model + " · " + number.format(report.measurement_rows) + " 条测量记录";
+    renderIndependentFindings(report);
   } catch {
     if (diagnosisSignature === signature) {
-      byId("diagnosis-status").textContent = "暂时无法读取诊断报告，刷新页面后重试。";
+      diagnosisSignature = null;
+      byId("diagnosis-status").textContent = "暂时无法读取独立分析结果。";
     }
   }
 }
 
+function renderIndependentFindings(report) {
+  const documentPanel = byId("diagnosis-document");
+  const evidence = el("details", undefined, "ai-evidence");
+  evidence.append(el("summary", "查看测量指标摘要"));
+  for (const item of report.evidence) {
+    const entry = el("p");
+    entry.id = "measurement-" + item.id;
+    entry.tabIndex = -1;
+    const subject = item.peak_subject;
+    const process = [subject.comm, subject.pid == null ? "" : "PID " + subject.pid].filter(Boolean).join(" · ");
+    entry.textContent = item.id + " · " + (sceneInfo[item.scene]?.name || item.scene)
+      + " · " + (fields[item.metric] || item.metric) + " · " + number.format(item.samples)
+      + " 条样本 · 峰值 " + number.format(item.peak) + " " + item.unit + (process ? " · " + process : "");
+    evidence.append(entry);
+  }
+  documentPanel.replaceChildren(el("p", report.summary, "ai-summary"));
+  for (const item of report.findings) {
+    const finding = el("section", undefined, "ai-finding");
+    finding.append(el("h3", sceneInfo[item.scene]?.name || item.scene), el("p", item.hypothesis));
+    appendList(finding, "建议核查", item.next_checks);
+    const refs = el("div", undefined, "session-actions");
+    for (const id of new Set(item.evidence_ids)) {
+      const button = el("button", "证据 " + id, "line-btn");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        evidence.open = true;
+        byId("measurement-" + id)?.focus();
+      });
+      refs.append(button);
+    }
+    finding.append(refs);
+    documentPanel.append(finding);
+  }
+  documentPanel.append(evidence);
+  documentPanel.hidden = false;
+  byId("download-diagnosis").hidden = false;
+}
+
+function initCharts() {
+  const grid = byId("charts-grid");
+  for (const [key, config] of Object.entries(sceneInfo)) {
+    const panel = el("section", undefined, "panel chart-panel");
+    panel.id = "chart-panel-" + key;
+    panel.dataset.scene = key;
+    const heading = el("div", undefined, "section-heading panel-inset");
+    const headingText = el("div");
+    headingText.append(el("h2", config.name));
+    const note = el("p", undefined);
+    note.id = "chart-note-" + key;
+    headingText.append(note);
+    heading.append(headingText);
+    const wrap = el("div", undefined, "chart-wrap");
+    const canvas = el("canvas");
+    canvas.id = "chart-" + key;
+    canvas.setAttribute("role", "img");
+    const empty = el("p", "等待采集记录。", "chart-empty");
+    empty.id = "chart-empty-" + key;
+    wrap.append(canvas, empty);
+    const legend = el("div", undefined, "legend panel-inset");
+    legend.id = "legend-" + key;
+    panel.append(heading, wrap, legend);
+    grid.append(panel);
+  }
+}
+
 function renderChart() {
-  const data = state.scenes[chartScene]?.timeline || [];
-  const config = sceneInfo[chartScene];
-  const definitions = chartScene === "io" ? [
+  const grid = byId("charts-grid");
+  const single = scope !== "all";
+  grid.dataset.single = String(single);
+  byId("charts-hint").textContent = single ? "窗口内最大值" : "六场景分窗曲线 · 窗口内最大值";
+  for (const scene of Object.keys(sceneInfo)) {
+    const panel = byId("chart-panel-" + scene);
+    if (!panel) continue;
+    panel.hidden = single && scene !== scope;
+    if (!panel.hidden) drawSceneChart(scene);
+  }
+}
+
+function drawSceneChart(scene) {
+  const canvas = byId("chart-" + scene);
+  if (!canvas) return;
+  const data = state.scenes[scene]?.timeline || [];
+  const config = sceneInfo[scene];
+  const definitions = scene === "io" ? [
     ["service", "下发到完成", "#287653"],
     ["queue", "入队到下发", "#bd5e36"],
     ["aio", "AIO 取回等待", "#435fb7"],
-  ] : chartScene === "net" ? [
+  ] : scene === "net" ? [
     ["udp", "UDP 查询", "#435fb7"], ["tcp", "TCP 建连", "#287653"],
   ] : [["primary", config.label, "#287653"]];
   const series = definitions.filter(([key]) => data.some((item) => Number.isFinite(item[key])));
-  byId("chart-note").textContent = config.label + " · " + config.unit + " · 窗口内最大值";
-  byId("legend").replaceChildren(...series.map(([key, label]) => {
+  byId("chart-note-" + scene).textContent = config.label + " · " + config.unit + " · 窗口内最大值";
+  byId("legend-" + scene).replaceChildren(...series.map(([key, label]) => {
     const item = el("span");
     item.dataset.series = key;
     item.append(el("i"), document.createTextNode(label));
     return item;
   }));
-  const canvas = byId("chart");
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
@@ -223,7 +547,7 @@ function renderChart() {
   canvas.height = height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-  byId("chart-empty").hidden = Boolean(series.length);
+  byId("chart-empty-" + scene).hidden = Boolean(series.length);
   if (!series.length) return;
   const plot = { left: 52, top: 12, right: width - 15, bottom: height - 23 };
   const max = Math.max(...data.flatMap((row) => series.map(([key]) => (row[key] || 0) / config.divisor)), 0.001);
@@ -272,6 +596,370 @@ function renderChart() {
     return name + " " + number.format(last[key] / config.divisor) + " " + config.unit;
   }).join("，");
   canvas.setAttribute("aria-label", config.name + "最近窗口。" + description);
+}
+
+// 总览三件套（自 web 观测台并入）：严重度/场景环状图 + 最新告警
+function donutBlock(segments) {
+  const total = segments.reduce((sum, seg) => sum + seg.value, 0);
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  let arcs;
+  if (!total) {
+    arcs = `<circle r="${radius}" cx="70" cy="70" fill="none" stroke="#dce7df" stroke-width="18" stroke-dasharray="${circumference}" transform="rotate(-90 70 70)"/>`;
+  } else {
+    arcs = "";
+    let offset = 0;
+    for (const { value, color } of segments) {
+      if (!value) continue;
+      const length = circumference * value / total;
+      arcs += `<circle r="${radius}" cx="70" cy="70" fill="none" stroke="${color}" stroke-width="18" stroke-dasharray="${length > 4 ? length - 1.5 : length} ${circumference}" stroke-dashoffset="${-offset}" transform="rotate(-90 70 70)"/>`;
+      offset += length;
+    }
+  }
+  const holder = el("div", undefined, "dist-flex");
+  const chart = el("div", undefined, "dist-chart");
+  chart.innerHTML = `<svg viewBox="0 0 140 140" class="dist-svg">${arcs}
+    <text x="70" y="66" text-anchor="middle" class="dist-center">${total}</text>
+    <text x="70" y="86" text-anchor="middle" class="dist-caption">条告警</text></svg>`;
+  const legend = el("ul", undefined, "dist-legend");
+  for (const { label, value, color } of segments) {
+    const item = el("li");
+    const swatch = el("i", undefined, "dist-swatch");
+    swatch.style.background = value ? color : "#c9d6cc";
+    item.append(swatch, document.createTextNode(label), el("span", String(value), "dist-count"));
+    if (!value) item.classList.add("zero");
+    legend.append(item);
+  }
+  holder.append(chart, legend);
+  return holder;
+}
+
+function renderDistribution() {
+  const show = scope === "all";
+  byId("extras").hidden = !show;
+  if (!show) return;
+  const rows = state.incidents.map(({ row }) => row);
+  byId("severity-dist").replaceChildren(donutBlock(
+    Object.keys(severityColors).map((key) => ({
+      label: severities[key] || key,
+      value: rows.filter((row) => row.severity === key).length,
+      color: severityColors[key],
+    }))));
+  byId("scene-dist").replaceChildren(donutBlock(
+    Object.keys(sceneInfo).map((key) => ({
+      label: sceneInfo[key].name,
+      value: rows.filter((row) => row.scene === key).length,
+      color: sceneColors[key],
+    }))));
+  const latest = [...state.incidents]
+    .sort((a, b) => (severityOrder[b.row.severity] ?? -1) - (severityOrder[a.row.severity] ?? -1))
+    .slice(0, 5);
+  byId("latest-note").textContent = latest.length ? "按严重度取前 5 · 点击查看证据" : "";
+  const list = byId("latest-list");
+  list.replaceChildren(...latest.map(({ id, row }) => {
+    const item = el("button", undefined, "latest-item");
+    item.type = "button";
+    item.dataset.id = id;
+    const tag = el("span", severities[row.severity] || row.severity || "—", "latest-sev");
+    tag.dataset.severity = row.severity || "";
+    item.append(tag, el("strong", types[row.type] || row.type),
+      el("small", (sceneInfo[row.scene]?.name || row.scene) + " · " + (row.comm || "—") + " / PID " + (row.pid ?? "—")));
+    item.addEventListener("click", () => { selectedId = id; render(); });
+    return item;
+  }));
+  if (!latest.length) list.append(el("p", "本次会话暂无告警。", "event-empty"));
+}
+
+/* ── 分析视图（自 web 观测台并入）：告警总表 / 根因分析 / 诊断报告 ── */
+async function ensureRules() {
+  if (rulesCache) return rulesCache;
+  try {
+    const response = await fetch("/api/rules");
+    rulesCache = (await response.json()).rules || {};
+  } catch {
+    rulesCache = {};
+  }
+  return rulesCache;
+}
+
+async function ensureHistory() {
+  const device = activeDevice;
+  const response = await fetch(apiPath("history", device));
+  if (!response.ok) throw new Error("无法读取设备的历史会话");
+  const data = await response.json();
+  if (activeDevice !== device) return historyCache;
+  const sessions = data.sessions || [];
+  const key = sessions.map(item => item.session).join("|");
+  if (historyCache.sessions && key === historyCache.key) return historyCache;
+  historyCache = { key, sessions };
+  return historyCache;
+}
+
+function sortedIncidents() {
+  return [...state.incidents].sort((a, b) =>
+    (severityOrder[b.row.severity] ?? -1) - (severityOrder[a.row.severity] ?? -1));
+}
+
+function metricSummary(row) {
+  return Object.entries(row.key_metrics || {})
+    .filter(([, value]) => value === null || typeof value !== "object")
+    .slice(0, 3)
+    .map(([key, value]) => (fields[key] || key) + " " + asText(value))
+    .join(" · ");
+}
+
+function renderAlerts() {
+  const rows = sortedIncidents();
+  const chips = byId("alert-chips");
+  chips.replaceChildren(...["high", "medium", "warning", "low"].map(key => {
+    const count = rows.filter(({ row }) => row.severity === key).length;
+    const chip = el("span", (severities[key] || key) + " " + count, "stat-chip");
+    chip.dataset.severity = key;
+    chip.dataset.on = String(count > 0);
+    return chip;
+  }), el("span", "共 " + rows.length + " 条", "stat-chip"));
+  const table = byId("alerts-table");
+  const head = el("thead");
+  const headRow = el("tr");
+  for (const label of ["严重度", "场景", "类型", "进程", "PID", "置信度", "关键指标（前 3 项）"]) {
+    headRow.append(el("th", label));
+  }
+  head.append(headRow);
+  const body = el("tbody");
+  for (const { id, row } of rows) {
+    const tr = el("tr");
+    tr.addEventListener("click", () => { rcSelected = id; view = "rootcause"; render(); });
+    const severity = el("td", severities[row.severity] || row.severity || "—", "cell-sev");
+    severity.dataset.severity = row.severity || "";
+    tr.append(severity,
+      el("td", sceneInfo[row.scene]?.name || row.scene || "—"),
+      el("td", types[row.type] || row.type || "—"),
+      el("td", row.comm || "—"),
+      el("td", String(row.pid ?? "—")),
+      el("td", typeof row.confidence === "number" ? Math.round(row.confidence * 100) + "%" : "—"),
+      el("td", metricSummary(row) || "—"));
+    body.append(tr);
+  }
+  table.replaceChildren(head, body);
+  if (!rows.length) {
+    const tr = el("tr");
+    const td = el("td", "本次会话暂无告警。", "event-empty");
+    td.colSpan = 7;
+    tr.append(td);
+    body.append(tr);
+  }
+}
+
+function renderPicker(listId, countId, selected, onPick) {
+  const incidents = state.incidents;
+  const list = byId(listId);
+  if (!selected || !incidents.some(item => item.id === selected)) selected = incidents[0]?.id;
+  byId(countId).textContent = incidents.length ? incidents.length + " 条" : "";
+  list.replaceChildren(...incidents.map(({ id, row }) => {
+    const item = el("button", undefined, "incident");
+    item.type = "button";
+    item.dataset.id = id;
+    item.setAttribute("aria-pressed", String(id === selected));
+    const tag = el("span", severities[row.severity] || row.severity || "—", "latest-sev");
+    tag.dataset.severity = row.severity || "";
+    item.append(tag, el("strong", types[row.type] || row.type),
+      el("small", (sceneInfo[row.scene]?.name || row.scene) + " · " + (row.comm || "—") + " / PID " + (row.pid ?? "—")));
+    item.addEventListener("click", () => onPick(id));
+    return item;
+  }));
+  if (!incidents.length) list.append(el("p", "本次会话暂无告警。", "event-empty"));
+  return incidents.find(item => item.id === selected);
+}
+
+function analysisHead(target, incident) {
+  const row = incident.row;
+  const head = el("div", undefined, "analysis-head");
+  head.append(el("h3", types[row.type] || row.type));
+  const severity = el("span", "严重度 " + (severities[row.severity] || row.severity || "—"), "tag");
+  severity.dataset.severity = row.severity || "";
+  head.append(severity, el("span",
+    "置信度 " + (typeof row.confidence === "number" ? Math.round(row.confidence * 100) + "%" : "—") +
+    "（证据覆盖率，非正确概率）", "analysis-conf"));
+  target.append(head);
+  const cause = el("p", undefined, "detail-reason");
+  cause.append(el("strong", "疑似根因："), document.createTextNode(asText(row.suspected_root_cause)));
+  target.append(cause);
+}
+
+function renderRootcause() {
+  const incident = renderPicker("rc-list", "rc-count", rcSelected, id => { rcSelected = id; renderRootcause(); });
+  const target = byId("rc-detail");
+  target.replaceChildren();
+  if (!incident) {
+    target.append(el("p", "选中告警后查看根因、证据链与已排除项。", "event-empty"));
+    return;
+  }
+  rcSelected = incident.id;
+  analysisHead(target, incident);
+  appendList(target, "证据链（每条可核查）", incident.row.evidence_chain);
+  appendList(target, "已排除的替代解释", incident.row.excluded_causes);
+  if (Array.isArray(incident.row.missing_evidence) && incident.row.missing_evidence.length) {
+    appendList(target, "尚缺的证据（诚实边界）", incident.row.missing_evidence);
+  }
+  const ai = el("button", "查看 AI 根因分析", "line-btn");
+  ai.type = "button";
+  ai.addEventListener("click", () => selectView("ai-root"));
+  target.append(ai);
+}
+
+function renderReportTabs() {
+  const showRules = reportTab === "rule";
+  const rule = byId("tab-rule-report");
+  const ai = byId("tab-ai-review");
+  rule.setAttribute("aria-selected", String(showRules));
+  ai.setAttribute("aria-selected", String(!showRules));
+  rule.tabIndex = showRules ? 0 : -1;
+  ai.tabIndex = showRules ? -1 : 0;
+  byId("report-rule-panel").hidden = !showRules;
+  byId("report-ai-panel").hidden = showRules;
+  if (showRules) renderReport();
+  else renderDiagnosis();
+}
+
+function renderReport() {
+  const total = Object.values(state.scenes).reduce((sum, scene) => sum + (scene.alerts || 0), 0);
+  byId("download-rule-report").hidden = !state.report_ready;
+  const source = state.mode === "replay" ? "历史回放"
+    : "实机采集 " + clock(state.started_at) + "–" + clock(state.finished_at);
+  byId("rule-report-meta").textContent = state.report_ready
+    ? source + " · " + number.format(state.events) + " 条记录 · " + number.format(total) + " 条告警"
+    : "等待采集或回放生成规则报告。";
+  const incident = renderPicker("rp-list", "rp-count", rpSelected, id => { rpSelected = id; renderReport(); });
+  const target = byId("rp-detail");
+  target.replaceChildren();
+  if (!incident) {
+    target.append(el("p", state.report_ready ? "规则报告已生成，本次会话没有告警。"
+      : "采集或回放完成后显示规则报告。", "event-empty"));
+    return;
+  }
+  rpSelected = incident.id;
+  const row = incident.row;
+  analysisHead(target, incident);
+  appendList(target, "证据链（每条可核查）", row.evidence_chain);
+  appendList(target, "已排除的替代解释", row.excluded_causes);
+  const measurements = Object.entries(row.key_metrics || {})
+    .filter(([, value]) => value === null || typeof value !== "object");
+  if (measurements.length) {
+    const list = el("dl", undefined, "metric-list");
+    for (const [key, value] of measurements) {
+      const duration = typeof value === "number" && (key.endsWith("_ns") || key.includes("_ns_")) && !key.endsWith("ts_ns");
+      const display = row.scene === "net" && key === "op"
+        ? ({ 0: "TCP 建连", 1: "UDP 查询" })[value] || asText(value)
+        : duration ? number.format(value / 1e6) + " ms" : asText(value);
+      list.append(el("dt", fields[key] || key), el("dd", display));
+    }
+    target.append(el("h4", "关键指标"), list);
+  }
+  appendList(target, "处置建议", row.recommendation);
+  if (Array.isArray(row.missing_evidence) && row.missing_evidence.length) {
+    appendList(target, "尚缺的证据（诚实边界）", row.missing_evidence);
+  }
+  const quality = row.data_quality || {};
+  target.append(el("p", "采集完整性：" + (quality.complete === false ? "存在缺口" : "完整") +
+    (quality.ringbuf_dropped != null ? " · ringbuf 丢弃 " + quality.ringbuf_dropped : ""), "analysis-note"));
+}
+
+/* ── 场景页增强（自 web 观测台并入）：对比表 + 判定规则 + 历史诊断 ── */
+function renderSceneExtras() {
+  const section = byId("scene-extras");
+  const show = scope !== "all";
+  section.hidden = !show;
+  if (!show) return;
+  const incidents = state.incidents.filter(({ row }) => row.scene === scope);
+  const compareBox = byId("compare-box");
+  if (incidents.length > 1) {
+    compareBox.hidden = false;
+    const keys = [];
+    for (const { row } of incidents) {
+      for (const key of Object.keys(row.key_metrics || {})) {
+        if (!keys.includes(key)) keys.push(key);
+      }
+    }
+    const cols = keys.slice(0, 8);
+    const head = el("thead");
+    const headRow = el("tr");
+    headRow.append(el("th", "进程"));
+    for (const key of cols) headRow.append(el("th", fields[key] || key));
+    head.append(headRow);
+    const body = el("tbody");
+    for (const incident of incidents) {
+      const tr = el("tr");
+      tr.addEventListener("click", () => { selectedId = incident.id; render(); });
+      const proc = el("td");
+      proc.append(el("strong", incident.row.comm || "—"),
+        document.createTextNode("（" + (incident.row.pid ?? "?") + "）"));
+      tr.append(proc);
+      for (const key of cols) {
+        const value = (incident.row.key_metrics || {})[key];
+        const duration = typeof value === "number" && (key.endsWith("_ns") || key.includes("_ns_")) && !key.endsWith("ts_ns");
+        tr.append(el("td", value === undefined || value === null ? "—" : duration ? number.format(value / 1e6) + " ms" : asText(value)));
+      }
+      body.append(tr);
+    }
+    byId("compare-table").replaceChildren(head, body);
+  } else {
+    compareBox.hidden = true;
+  }
+  renderRulesPanel(scope);
+  renderHistoryPanel(scope);
+}
+
+function renderRulesPanel(scene) {
+  const box = byId("rules-body");
+  box.replaceChildren();
+  const prose = el("p", undefined, "detail-reason");
+  prose.append(el("strong", "触发逻辑："), document.createTextNode(sceneProse[scene] || ""));
+  box.append(prose);
+  byId("rules-hint").textContent = "analysis/rules/" + scene + ".conf";
+  if (!rulesCache) {
+    box.append(el("p", "规则包加载中…", "event-empty"));
+    ensureRules().then(() => { if (view === "overview" && scope === scene) render(); });
+    return;
+  }
+  const conf = rulesCache[scene] || {};
+  const keys = Object.keys(conf);
+  if (!keys.length) {
+    box.append(el("p", "未读取到规则包文件。", "event-empty"));
+    return;
+  }
+  const list = el("dl", undefined, "metric-list");
+  for (const key of keys) list.append(el("dt", ruleLabels[key] || key), el("dd", asText(conf[key])));
+  box.append(el("h4", "判定参数"), list);
+  box.append(el("p", "置信度 = 证据覆盖率（加分制），与 severity 分离；报告给「疑似根因」，症状 ≠ 因果。", "analysis-note"));
+}
+
+function renderHistoryPanel(scene) {
+  const box = byId("history-body");
+  const dataKey = historyCache.key;
+  if (historyCache.sessions) {
+    box.replaceChildren();
+    const hits = historyCache.sessions.filter(item => item.scenes[scene]);
+    if (!hits.length) {
+      box.append(el("p", "历史会话（" + historyCache.sessions.length + " 个）中该场景无异常记录。", "event-empty"));
+    } else {
+      for (const item of hits) {
+        const info = item.scenes[scene];
+        const button = el("button", undefined, "incident");
+        button.type = "button";
+        button.append(el("strong", item.session.replace("session-", "")),
+          el("small", (item.mode === "replay" ? "回放" : "实采") + " · " + info.summary +
+            (info.comm ? " · " + info.comm : "")));
+        button.addEventListener("click", () => act("replay", { session: item.session }));
+        box.append(button);
+      }
+      box.append(el("p", "点击载入该会话（以回放模式重现）。", "analysis-note"));
+    }
+  } else {
+    box.replaceChildren(el("p", "历史会话加载中…", "event-empty"));
+  }
+  ensureHistory().then(cache => {
+    if (cache.key !== dataKey && view === "overview" && scope === scene) render();
+  }).catch(() => {});
 }
 
 function renderIncidents(totalAlerts) {
@@ -355,43 +1043,63 @@ function renderDetail(incident) {
 
 async function refresh() {
   const request = ++statusRequest;
+  const device = activeDevice;
   try {
-    const response = await fetch("/api/state");
-    if (!response.ok) throw new Error("无法连接虚拟机诊断服务");
-    const next = await response.json();
+    const response = await fetch("/api/devices");
+    if (!response.ok) throw new Error("无法连接中心服务");
+    const registry = await response.json();
+    if (request !== statusRequest) return;
+    devices = registry.devices.sort((a, b) => {
+      if (a.id === "local" || b.id === "local") return Number(b.id === "local") - Number(a.id === "local");
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+    agentAddress = registry.agent_address;
+    if (device && !devices.some(item => item.id === device)) {
+      location.replace("#devices");
+      return;
+    }
+    const responseState = device ? await fetch(apiPath("state", device)) : null;
+    if (responseState && !responseState.ok) throw new Error("无法读取设备的采集会话");
+    const next = responseState ? await responseState.json() : emptyState();
     if (request !== statusRequest) return;
     if (state.session !== next.session) selectedId = undefined;
     state = next;
     online = true;
+    connectionFailed = false;
   } catch {
     if (request !== statusRequest) return;
     online = false;
+    connectionFailed = true;
   }
   render();
 }
 
 async function act(path, payload, contentType = "application/json") {
-  if (submitting) return;
+  if (submitting || !activeDevice) return;
+  const device = activeDevice;
+  const route = routeRevision;
   submitting = true;
   actionError = "";
   render();
   try {
-    const response = await fetch("/api/" + path, {
+    const response = await fetch(apiPath(path, device), {
       method: "POST", headers: { "Content-Type": contentType },
       body: contentType === "application/json" ? JSON.stringify(payload) : payload,
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
   } catch (error) {
-    actionError = error.message || "请求失败";
+    if (route === routeRevision) actionError = error.message || "请求失败";
   } finally {
-    submitting = false;
-    await refresh();
+    if (route === routeRevision) {
+      submitting = false;
+      await refresh();
+    }
   }
 }
 
 initControls();
-byId("chart-scene").addEventListener("change", (event) => { chartScene = event.target.value; renderChart(); });
+initCharts();
 byId("start").addEventListener("click", () => {
   const scene = byId("capture-scene").value;
   const duration = Number(byId("capture-duration").value);
@@ -399,7 +1107,11 @@ byId("start").addEventListener("click", () => {
   act("start", { scene, duration });
 });
 byId("stop").addEventListener("click", () => act("stop", {}));
-byId("generate-diagnosis").addEventListener("click", () => act("diagnosis", { session: state.session }));
+byId("generate-diagnosis").addEventListener("click", () => act("independent-analysis", { session: state.session }));
+byId("generate-diagnosis-overview").addEventListener("click", () => {
+  selectReportTab("ai");
+  if (state.independent_status !== "complete") act("independent-analysis", { session: state.session });
+});
 byId("replay").addEventListener("click", () => byId("replay-file").click());
 byId("replay-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
@@ -415,7 +1127,43 @@ byId("replay-file").addEventListener("change", (event) => {
   event.target.value = "";
 });
 window.addEventListener("resize", renderChart);
-render();
+byId("show-enroll").addEventListener("click", () => {
+  const form = byId("enroll-form");
+  form.hidden = !form.hidden;
+  byId("show-enroll").setAttribute("aria-expanded", String(!form.hidden));
+  if (!form.hidden) byId("device-name").focus();
+});
+byId("enroll-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  byId("enroll-error").hidden = true;
+  byId("enroll-result").hidden = true;
+  byId("enroll-submit").disabled = true;
+  try {
+    const response = await fetch("/api/enroll", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: byId("device-name").value.trim() }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    byId("enroll-address").value = result.address;
+    byId("enroll-code").value = result.code;
+    byId("enroll-result").hidden = false;
+    byId("enroll-code").focus();
+    byId("enroll-code").select();
+  } catch (error) {
+    byId("enroll-error").textContent = error.message || "无法生成接入码";
+    byId("enroll-error").hidden = false;
+  } finally {
+    byId("enroll-submit").disabled = false;
+  }
+});
+window.addEventListener("hashchange", () => {
+  routeDevice();
+  refresh();
+  byId("page-title").focus();
+});
+byId("page-title").tabIndex = -1;
+routeDevice();
 async function poll() {
   await refresh();
   setTimeout(poll, 1300);
