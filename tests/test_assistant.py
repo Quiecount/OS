@@ -12,6 +12,17 @@ from report.agent_tools import Measurements, run_tool
 
 
 class AssistantTest(unittest.TestCase):
+    def test_compare_distinct_runqueue_waiters_with_bounded_context(self):
+        from report.agent_support import Support
+        support = Support()
+        for pid in range(1, 6):
+            for second in range(pid + 2):
+                support.add("cpu", dict(pid=pid, comm="worker", ts_ns=second * 10**9,
+                                        runq_samples=50, runq_wait_ms=140), {"pid": pid})
+        items = support.collect(9)
+        self.assertEqual([r["peak_subject"]["pid"] for r in items], [5, 4, 3])
+        self.assertEqual([r["id"] for r in items], ["E10", "E11", "E12"])
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -32,6 +43,20 @@ class AssistantTest(unittest.TestCase):
 
     def request(self, op, **data):
         return self.workspace.handle(self.db, op, data, self.config, lambda *_: None)
+
+    def test_blind_context_keeps_scene_ids_and_converts_units(self):
+        from report.agent_chat import blind_context
+        data = [{"id": "E1", "scene": "io", "unit": "ns", "mean": 30_000_000,
+                 "peak": 32_000_000, "recent_10s_windows": [{"peak": 31_000_000}]},
+                {"id": "E2", "scene": "cpu", "unit": "µs", "mean": 1200,
+                 "peak": 1500, "recent_10s_windows": []},
+                {"id": "E3", "scene": "io", "unit": "字节"}]
+        result = blind_context(data)
+        self.assertEqual(result["refs_by_scene"], {"io": ["E1", "E3"], "cpu": ["E2"]})
+        self.assertEqual(result["latency_ms"]["E1"]["window_peaks_ms"], [31])
+        self.assertEqual(result["latency_ms"]["E2"]["mean_ms"], 1.2)
+        self.assertNotIn("E3", result["latency_ms"])
+        self.assertEqual(data[0]["peak"], 32_000_000)
 
     def test_incremental_partial_and_filtered(self):
         index = Measurements(self.folder)

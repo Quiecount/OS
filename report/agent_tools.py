@@ -7,11 +7,12 @@ from pathlib import Path
 import re
 
 from .agent_model import tool
+from .agent_support import Support
 from .followup import collect_evidence, fields, read
 from .independent_analysis import METRICS, Metric
 
 EVENTS = {"syscall_metric", "cpu_metric", "scheduler_metric", "mem_metric", "oom",
-          "io_metric", "aio_reap_metric", "lock_metric", "net_metric", None}
+          "io_metric", "aio_reap_metric", "lock_metric", "net_metric", "io_interval", "mem_snapshot", "oom_total", None}
 IDENTITY = {"pid", "tid", "process_start_ns", "process_start_ticks", "ts_ns", "major", "minor", "op", "operation",
             "dport", "id", "ret", "queue_depth", "error"}
 SCENE = {"type": "string", "enum": list(METRICS)}
@@ -29,8 +30,9 @@ LIVE_TOOLS = [
     tool("get_process_info", "获取已观测进程当前状态和可用的受控操作。", {"pid": PID}, ["pid"]),
     tool("collect_evidence", "补采本机进程 I/O 或内存指标约两秒。",
          {"pid": PID, "scene": {"type": "string", "enum": ["mem", "io"]}}, ["pid", "scene"]),
-    tool("generate_repair_plan", "按用户请求为测试进程生成调度降级预案，必须由用户在页面确认。",
-         {"pid": PID}, ["pid"]),
+    tool("generate_repair_plan", "仅为明确指定的后台测试进程生成预案。CPU 用 nice，I/O 用 ionice。peer_pid 是受影响的另一个任务。须在页面确认。",
+         {"pid": PID, "kind": {"type": "string", "enum": ["nice", "ionice"]},
+          "peer_pid": PID}, ["pid", "kind"]),
 ]
 
 
@@ -40,8 +42,13 @@ def safe_row(scene, data):
         return None
     row = {k: v for k, v in data.items() if (k in METRICS[scene] or k in IDENTITY)
            and type(v) in (int, float) and -1e30 <= v <= 1e30 and math.isfinite(v)}
+    # 保留锁的分组能力，地址本身不进入模型或导出报告。
+    if scene == "lock" and isinstance(data.get("uaddr"), str):
+        row["_lock"] = hash(data["uaddr"])
     if data.get("event") == "oom":
         row["oom_events"] = 1
+    if data.get("event") == "aio_reap_metric":
+        row["operation"] = 2
     if not row.keys() & METRICS[scene].keys():
         return None
     if data.get("event"):
@@ -79,6 +86,7 @@ class Measurements:
         self.latest = Counter()
         self.processes = {}
         self.examples = {}
+        self.support = Support()
 
     def update(self):
         for scene in METRICS:
@@ -92,22 +100,24 @@ class Measurements:
                     continue
                 self.counts[scene] += 1
                 self.incomplete[scene] += int(row.get("window_incomplete", False))
-                self.examples[scene] = dict(row, line=number)
                 ts = row.get("ts_ns")
                 if type(ts) is not int or ts < 0:
                     ts = None
                 if ts:
                     self.latest[scene] = max(self.latest[scene], ts)
                 subject = {k: row[k] for k in ("pid", "tid", "comm", "major", "minor",
-                                               "ts_ns", "id", "dport", "process_start_ns") if k in row}
+                                               "ts_ns", "id", "dport", "op", "operation", "process_start_ns") if k in row}
                 subject["line"] = number
                 if scene == "cpu" and type(row.get("process_start_ticks")) is int:
                     hz = os.sysconf("SC_CLK_TCK")
                     subject["process_start_ns"] = (row["process_start_ticks"] * 10**9 + hz - 1) // hz
+                self.support.add(scene, row, subject)
+                row.pop("_lock", None)
+                self.examples[scene] = dict(row, line=number)
                 if type(row.get("pid")) is int and type(subject.get("process_start_ns")) is int:
                     self.processes[row["pid"]] = subject
                 for metric in METRICS[scene]:
-                    if metric not in row or row[metric] < 0:
+                    if metric not in row or (row[metric] < 0 and metric not in ("rss_delta_bytes", "available_drop_bytes")):
                         continue
                     key = scene, metric
                     if key not in self.metrics:
@@ -136,6 +146,7 @@ class Measurements:
                 continue
             if cutoff is not None and ("ts_ns" not in row or row["ts_ns"] < cutoff):
                 continue
+            row.pop("_lock", None)
             if metric is None:
                 result.append(dict(row, line=number))
             elif metric in row and "pid" in row:
@@ -195,5 +206,6 @@ def run_tool(index, name, args, live, propose):
         return collect_evidence({"scene": args["scene"], "type": "measurement",
                                  "related_objects": [dict(target, kind="process")]})
     if name == "generate_repair_plan":
-        return propose(target)
+        peer = index.process(args["peer_pid"]) if "peer_pid" in args else None
+        return propose(target, args["kind"], peer)
     raise ValueError("工具不可用")

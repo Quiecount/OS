@@ -46,16 +46,40 @@ def recall(db, chat, profile):
     older = [dict(r) for r in db.execute(
         "SELECT title,summary,updated FROM chats WHERE id<>? AND blind=0 AND summary<>'' "
         "ORDER BY updated DESC LIMIT 3", (chat["id"],))]
-    repairs = [dict(r) for r in db.execute(
-        "SELECT status,data FROM actions WHERE status IN ('applied','restored') ORDER BY rowid DESC LIMIT 3")]
     messages = [{"role": "user", "content": "历史背景（仅供参考）" + encode({
         "last_observed_device": profile, "preferences": notes, "prior_sessions": older,
-        "this_chat": chat["summary"],
-        "past_repairs": repairs})}]
+        "this_chat": chat["summary"]})}]
     for turn in reversed(turns):
         messages.extend([{"role": "user", "content": turn[0][:700]},
                          {"role": "assistant", "content": json.loads(turn[1])["text"][:1500]}])
     return messages
+
+
+def action_results(db, chat):
+    repairs = []
+    for status, data in db.execute(
+            "SELECT status,data FROM actions WHERE chat=? AND status IN ('applied','restored') "
+            "ORDER BY rowid DESC LIMIT 3", (chat["id"],)):
+        action = json.loads(data)
+        record = dict(status=status, pid=action["target"]["pid"], kind=action["kind"],
+                      peer_pid=(action.get("peer") or {}).get("pid"))
+        for step in ("verification", "rollback"):
+            result = action.get(step, {})
+            if not result:
+                continue
+            record[step] = {k: result[k] for k in ("evaluated_metric", "change_pct",
+                                                  "outcome", "conclusion") if k in result}
+            for phase in ("before", "after"):
+                point = result.get(phase) or {}
+                if not point:
+                    continue
+                data_point = {k: v for k, v in point.items() if k != "windows"}
+                if point.get("windows"):
+                    data_point.update(statistic="median", sample_count=len(point["windows"]),
+                                      window_seconds=1, samples=point["windows"])
+                record[step][phase] = data_point
+        repairs.append({"id": f"T{len(repairs)+1}", "tool": "read_repair_result", "data": record})
+    return repairs
 
 
 def list_sessions(dashboard):
@@ -66,6 +90,7 @@ def list_sessions(dashboard):
         if not complete and (not current or current.folder != folder):
             continue
         sessions.append({"name": folder.name, "time": int(folder.stat().st_mtime),
+                         "archived": (folder / "archive.sha256").is_file(),
                          "complete": complete, "current": bool(current and current.folder == folder)})
     return sorted(sessions, key=lambda s: (s["current"], s["time"]), reverse=True)
 
@@ -118,7 +143,9 @@ class Workspace:
         for item in db.execute("SELECT * FROM turns WHERE chat=? ORDER BY id DESC LIMIT 50", (chat["id"],)):
             report = json.loads(item["report"])
             turns.append(dict(id=item["id"], question=item["question"], time=item["created"],
-                              text=report["text"], model=report["model"], seconds=report["seconds"]))
+                              text=report["text"], model=report["model"], seconds=report["seconds"],
+                              mechanisms=report.get("mechanisms", []),
+                              refs=[e["id"] for key in ("evidence", "traces") for e in report.get(key, [])]))
         actions = [dict(json.loads(r[1]), status=r[0]) for r in db.execute(
             "SELECT status,data FROM actions WHERE chat=? ORDER BY rowid DESC LIMIT 20", (chat["id"],))]
         return dict(chat=dict(chat), turns=turns[::-1], actions=actions, live=self.live(chat["session"]))
@@ -133,13 +160,17 @@ class Workspace:
             self.index = Measurements(folder)
         def live():
             return not blind and self.live(folder.name)
-        def plan(target):
+        def plan(target, kind, peer):
             if not re.search("修复|调整|调低|降低|限制|repair", question, re.I):
                 raise ValueError("需要用户明确提出修复")
-            return propose(db, chat["id"], target, "nice")
+            if not live():
+                raise ValueError("采集已结束")
+            preview = propose(db, chat["id"], target, kind, peer)
+            return {k: preview[k] for k in ("program", "kind", "before", "after", "goal", "impact", "preview")}
         profile = {} if blind else self.profile(db)
         messages = [] if blind else recall(db, chat, profile)
-        report = analyze(self.index, config, question, messages, live, plan, emit, blind)
+        repairs = [] if blind else action_results(db, chat)
+        report = analyze(self.index, config, question, messages, live, plan, emit, blind, repairs)
         report["device_profile"] = profile
         now = int(time.time())
         summary = (chat["summary"] + "\n" + question[:100] + " " + report["text"][:230])[-1000:]
@@ -218,7 +249,8 @@ class Workspace:
             if not self.index or self.index.folder != folder:
                 self.index = Measurements(folder)
             self.index.update()
-            return propose(db, chat_id, self.index.process(data.get("pid")), data.get("kind"))
+            peer = self.index.process(data["peer_pid"]) if data.get("peer_pid") is not None else None
+            return propose(db, chat_id, self.index.process(data.get("pid")), data.get("kind"), peer)
         raise ValueError("仅在本机实时采集期间可生成修复方案")
 
 

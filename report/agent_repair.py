@@ -8,7 +8,7 @@ import uuid
 
 from .agent_model import encode
 from .agent_tools import check_process
-from .followup import fields
+from .agent_verify import measure, check_load, evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {Path("/usr/bin/stress-ng"), Path("/usr/bin/fio"),
@@ -44,7 +44,7 @@ def current(plan):
     raise ValueError("当前 I/O 优先级不支持恢复")
 
 
-def propose(db, chat, target, kind):
+def propose(db, chat, target, kind, peer=None):
     if kind not in ("nice", "ionice"):
         raise ValueError("操作不支持")
     plan = {"id": uuid.uuid4().hex, "target": target, "boot": BOOT, "program": identify(target),
@@ -55,26 +55,22 @@ def propose(db, chat, target, kind):
         raise ValueError("目标已处于最低优先级")
     plan["impact"] = ("降低目标线程 CPU 调度优先级" if kind == "nice" else "将目标线程 I/O 调为 idle")
     plan["impact"] += "，可能增加测试耗时。可恢复至原配置。"
+    plan["peer"] = peer
+    if peer:
+        if peer["pid"] == target["pid"]:
+            raise ValueError("对照任务与调整目标必须是两个不同的进程")
+        if kind == "nice" and not os.sched_getaffinity(peer["pid"]) & os.sched_getaffinity(target["pid"]):
+            raise ValueError("两个进程没有共同可运行的 CPU")
+    plan["preview"] = measure(plan, count=1)
+    check_load(kind, plan["preview"])
+    plan["goal"] = ("降低对照进程的就绪等待，核对其 CPU 份额" if kind == "nice"
+                    else "提高对照进程的读写速率，另需确认同设备、同请求量和延迟")
+    if not peer:
+        plan["goal"] = "未指定对照进程，仅验证目标资源变化，不能判定故障改善。"
+    plan["impact"] += "执行前后各测 3 个一秒窗，比较中位数。"
     with db:
         db.execute("INSERT INTO actions VALUES(?,?,?,?)", (plan["id"], chat, "pending", encode(plan)))
     return plan
-
-
-def sample(target):
-    start = time.monotonic()
-    a = check_process(target)
-    path = Path(f'/proc/{target["pid"]}/schedstat')
-    io = path.with_name("io")
-    transfers = fields(io, {"read_bytes", "write_bytes"})
-    wait = int(path.read_text().split()[1])
-    time.sleep(1)
-    elapsed = time.monotonic() - start
-    wait = int(path.read_text().split()[1]) - wait
-    b = check_process(target)
-    ticks = int(b[11]) + int(b[12]) - int(a[11]) - int(a[12])
-    changes = {key: value - transfers[key] for key, value in fields(io, transfers).items()}
-    return {**changes, "seconds": round(elapsed, 3), "cpu_pct": round(100 * ticks / os.sysconf("SC_CLK_TCK") / elapsed, 2),
-            "runq_ms": round(wait / 1e6, 3), "minor_faults": int(b[7]) - int(a[7])}
 
 
 def execute(db, chat, body, live, undo=False):
@@ -85,6 +81,8 @@ def execute(db, chat, body, live, undo=False):
     status, data = item
     plan = json.loads(data)
     target = plan["target"]
+    if not undo and "preview" not in plan:
+        raise ValueError("旧方案缺少基线，请重新生成")
     if plan["boot"] != BOOT or identify(target) != plan["program"]:
         raise ValueError("目标设备或程序已变化")
     before, after = plan["before"], plan["after"]
@@ -94,14 +92,24 @@ def execute(db, chat, body, live, undo=False):
         before, after = after, before
     elif status != "pending" or time.time() >= plan["expires"] or not live():
         raise ValueError("方案已失效，请在实机采集期间重新生成")
-    result = {"before": sample(target)}
-    if (not undo and not live()) or identify(target) != plan["program"] or current(plan) != before:
-        raise ValueError("采集结束或优先级发生变化，操作已取消")
+    result = {"recorded_at": int(time.time())}
+    if undo:
+        # 回滚优先，不依赖对照进程存活或再次采集成功。
+        result["before"] = plan.get("verification", {}).get("after")
+    else:
+        result["before"] = measure(plan)
+        check_load(plan["kind"], result["before"])
+        if not live() or time.time() >= plan["expires"]:
+            raise ValueError("基线采集后方案已过期或采集已结束，请重新生成")
+    if identify(target) != plan["program"] or current(plan) != before:
+        raise ValueError("进程或优先级发生变化，操作已取消")
+
     def save(state):
         with db:
             db.execute("UPDATE actions SET status=?,data=? WHERE id=?", (state, encode(plan), plan["id"]))
     save("restoring" if undo else "applying")
     pid = target["pid"]
+    changed = False
     try:
         identify(target)
         if plan["kind"] == "nice":
@@ -109,20 +117,28 @@ def execute(db, chat, body, live, undo=False):
         else:
             cls, _, level = after.partition("-")
             ionice(pid, "-c", cls, *(["-n", level] if level else []))
+        changed = True
         check_process(target)
         if current(plan) != after:
             raise ValueError("优先级复核失败")
     except (OSError, subprocess.SubprocessError, ValueError):
-        save("applied" if undo else "failed")
-        raise ValueError("调整失败，请检查目标是否还在运行及系统权限") from None
+        save(("restoring" if undo else "applying") if changed else ("applied" if undo else "failed"))
+        raise ValueError("调整或配置复核失败，请检查目标进程及当前设置") from None
     plan["rollback" if undo else "verification"] = result
+    result.update(setting_verified=True, outcome="measuring", conclusion="配置已核对，正在自动复测。")
+    state = "restored" if undo else "applied"
+    save(state)
     try:
-        result["after"] = sample(target)
-        metric = "runq_ms" if plan["kind"] == "nice" else "read_bytes"
-        if metric in result["before"] and metric in result["after"] and result["before"][metric] > 0:
-            result["change_pct"] = round(100 * (result["after"][metric] / result["before"][metric] - 1), 2)
-        result["evaluated_metric"] = metric
-    except (ValueError, OSError):
-        result["error"] = "目标已退出，无法比较负载"
-    save("restored" if undo else "applied")
+        result["after"] = measure(plan)
+        if current(plan) != after or identify(target) != plan["program"]:
+            raise ValueError("复测期间配置或程序发生变化")
+        if not undo and not live():
+            raise ValueError("复测期间采集已停止")
+        if result["before"] and "windows" in result["before"]:
+            result.update(evaluate(plan["kind"], result["before"], result["after"], undo))
+        else:
+            result.update(outcome="restored", conclusion="已恢复原配置，缺少可比的调整后数据。")
+    except (ValueError, OSError, subprocess.SubprocessError, IndexError):
+        result.update(outcome="unverified", conclusion="配置写入后已核对，但采集、进程或配置发生变化，无法确认收益。")
+    save(state)
     return plan
