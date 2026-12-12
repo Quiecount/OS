@@ -6,6 +6,8 @@
   <meta name="color-scheme" content="light">
   <title>太卡了先生 · 系统诊断</title>
   <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/assistant.css">
+  <script defer src="/assistant.js"></script>
   <script defer src="/dashboard.js"></script>
 </head>
 <body>
@@ -205,6 +207,58 @@
           </section>
         </div>
       </div>
+      <p id="a-error" class="error" role="alert" hidden></p>
+      <section id="view-assistant" class="assist" hidden>
+        <div class="assist-bar">
+          <label>采集记录 <select id="a-session" aria-label="选择采集记录"></select></label>
+          <button id="a-model" class="line-btn">模型配置</button>
+          <button id="a-memory" class="line-btn">记忆管理</button>
+        </div>
+        <div class="assist-grid panel">
+          <aside class="assist-history">
+            <button type="button" id="a-new" class="secondary">＋ 新建对话</button>
+            <h2>历史对话</h2>
+            <div id="a-history"></div>
+          </aside>
+          <div class="assist-chat">
+            <div class="assist-bar">
+              <strong id="a-title">新对话</strong>
+              <button id="a-rename" class="line-btn">重命名</button>
+              <button id="a-delete" class="line-btn">删除</button>
+            </div>
+            <div id="a-thread" role="log" tabindex="0"></div>
+            <div id="a-progress" role="status"></div>
+            <form id="a-form">
+              <textarea id="a-prompt" rows="2" maxlength="2400" aria-label="诊断问题" placeholder="描述问题，或追问上一次的结果…" required></textarea>
+              <div class="assist-bar">
+                <button type="button" id="a-repair" class="line-btn" hidden>受控修复</button>
+                <button type="button" id="a-patrol" class="line-btn" hidden>开启巡检</button>
+                <button type="button" id="a-export" class="line-btn">导出报告</button>
+                <button id="a-send" class="primary">发送 ↑</button>
+              </div>
+            </form>
+          </div>
+          <aside class="assist-proof">
+            <h2>采集与证据</h2>
+            <p id="a-info"></p>
+            <div id="a-actions"></div>
+            <div id="a-evidence"></div>
+          </aside>
+        </div>
+      </section>
+      <section id="view-compare" class="assist" hidden>
+        <div class="assist-bar">
+          <select id="a-compare-session" aria-label="对比采集记录"></select>
+          <button class="primary" id="a-eval">运行独立评测</button>
+          <button class="line-btn" id="a-download">导出对比</button>
+        </div>
+        <div class="panel" id="a-comparison"></div>
+      </section>
+      <dialog id="a-dialog" class="assist">
+        <div class="assist-bar"><h2 id="a-heading"></h2><button class="line-btn" id="a-close">关闭</button></div>
+        <div id="a-body"></div>
+        <p role="status" id="a-result"></p>
+      </dialog>
     </main>
   </div>
 </body>

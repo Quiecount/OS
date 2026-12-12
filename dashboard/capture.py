@@ -452,12 +452,12 @@ class Dashboard:
                                 continue
                             stream.write(record)
                             point = None
-                            if scene in FOLLOWUP_SCENES:
-                                now = int(time.monotonic())
-                                if now != last_position:
-                                    stream.flush()
+                            now = int(time.monotonic())
+                            if now != last_position:
+                                stream.flush()
+                                last_position = now
+                                if scene in FOLLOWUP_SCENES:
                                     point = (now, stream.tell())
-                                    last_position = now
                             with session.lock:
                                 session.add(row)
                                 if point:

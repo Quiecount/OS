@@ -142,13 +142,32 @@ function initAnalysisNavigation() {
   const submenu = el("div", undefined, "root-subnav");
   submenu.id = "root-subnav";
   submenu.hidden = true;
-  const toggle = analysisButton("root-menu", "根因分析", "RCA", () => open(submenu.hidden));
+  let hoverOnly = false;
+  const toggle = analysisButton("root-menu", "根因分析", "RCA", () => open(submenu.hidden || hoverOnly));
   toggle.setAttribute("aria-controls", submenu.id);
   toggle.setAttribute("aria-expanded", "false");
-  const open = (expanded) => {
+  function positionMenu() {
+    if (submenu.hidden) return;
+    const anchor = toggle.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    const height = window.innerHeight;
+    if (anchor.bottom <= 0 || anchor.top >= height) return open(false);
+    const menu = submenu.getBoundingClientRect();
+    const beside = width > 740 && anchor.right + menu.width <= width - 8;
+    const left = beside ? anchor.right : Math.min(anchor.left, width - menu.width - 8);
+    const top = beside ? anchor.top : (anchor.bottom + menu.height <= height - 8
+      ? anchor.bottom : anchor.top - menu.height);
+    submenu.style.left = Math.max(8, left) + "px";
+    submenu.style.top = Math.max(8, Math.min(top, height - menu.height - 8)) + "px";
+  }
+  window.addEventListener("resize", positionMenu);
+  window.addEventListener("scroll", positionMenu, true);
+  function open(expanded, hover = false) {
+    hoverOnly = hover;
     submenu.hidden = !expanded;
     toggle.setAttribute("aria-expanded", String(expanded));
-  };
+    if (expanded) positionMenu();
+  }
   for (const [key, label] of [["rootcause", "规则根因分析"], ["ai-root", "AI 根因分析"]]) {
     submenu.append(analysisButton(key, label, null, () => {
       open(false);
@@ -157,7 +176,7 @@ function initAnalysisNavigation() {
     }));
   }
   group.addEventListener("pointerenter", event => {
-    if (event.pointerType === "mouse") open(true);
+    if (event.pointerType === "mouse" && submenu.hidden) open(true, true);
   });
   group.addEventListener("pointerleave", event => {
     if (event.pointerType === "mouse" && !submenu.contains(document.activeElement)) open(false);
@@ -177,6 +196,8 @@ function initAnalysisNavigation() {
     analysisButton("alerts", "告警总表", "ALT"),
     group,
     analysisButton("report", "诊断报告", "RPT", () => selectReportTab("rule")),
+    analysisButton("assistant", "智能诊断 Agent", "AI"),
+    analysisButton("compare", "诊断结果对比", "VS"),
   );
 }
 
@@ -229,6 +250,8 @@ function isActive() {
 }
 
 const viewTitles = {
+  assistant: ["智能诊断 Agent", "围绕一次采集连续追问，核对原始证据并管理修复操作"],
+  compare: ["诊断结果对比", "同一设备、同一完整采集 · 独立评测隔离历史记忆与规则结论"],
   devices: ["设备列表", "选择一台虚拟机查看采集数据、告警和诊断报告"],
   alerts: ["告警总表", "全部告警按严重度排序 · 点击行进入根因分析"],
   rootcause: ["规则根因分析", "疑似根因、证据链、已排除和待核查事项"],
@@ -243,12 +266,13 @@ function apiPath(path, device = activeDevice) {
 }
 
 function routeDevice() {
-  const next = location.hash.match(/^#device\/(local|[a-f0-9]{32})$/)?.[1] || null;
+  const route = location.hash.match(/^#device\/(local|[a-f0-9]{32})(?:\/(assistant|compare))?$/);
+  const next = route?.[1] || null;
   activeDevice = next;
   statusRequest++;
   routeRevision++;
   state = emptyState();
-  view = next ? "overview" : "devices";
+  view = next ? (route[2] || "overview") : "devices";
   scope = "all";
   reportTab = "rule";
   online = false;
@@ -302,9 +326,17 @@ function renderDevices() {
 }
 
 function render() {
-  for (const key of ["devices", "overview", "alerts", "rootcause", "report", "ai-root"]) {
+  if (activeDevice) {
+    const suffix = view === "assistant" || view === "compare" ? "/" + view : "";
+    const anchor = "#device/" + activeDevice + suffix;
+    if (location.hash !== anchor && location.hash.startsWith("#device/" + activeDevice)) {
+      history.replaceState(null, "", anchor);
+    }
+  }
+  for (const key of ["devices", "overview", "alerts", "rootcause", "report", "ai-root", "assistant", "compare"]) {
     byId("view-" + key).hidden = view !== key;
   }
+  assistantView.update(view, activeDevice, state);
   byId("diagnostic-nav").hidden = view === "devices";
   byId("device-context").hidden = view === "devices";
   if (view === "devices") byId("device-nav").setAttribute("aria-current", "page");
@@ -344,7 +376,7 @@ function render() {
     if (view === "alerts") renderAlerts();
     else if (view === "rootcause") renderRootcause();
     else if (view === "report") renderReportTabs();
-    else renderDiagnosis();
+    else if (view === "ai-root") renderDiagnosis();
     return;
   }
   let totalAlerts = 0;

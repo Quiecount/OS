@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .capture import Dashboard, LOADERS, OUTPUT, ROOT
 from .devices import Devices, MAX_BATCH, MAX_CAPTURE
+from .assistant import Assistant
 
 STATIC = Path(__file__).with_name("static")
 RULES_DIR = ROOT / "analysis" / "rules"
@@ -57,6 +58,8 @@ class Handler(BaseHTTPRequestHandler):
         "/": ("index.html", "text/html; charset=utf-8"),
         "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
         "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
+        "/assistant.js": ("assistant.js", "text/javascript; charset=utf-8"),
+        "/assistant.css": ("assistant.css", "text/css; charset=utf-8"),
     }
 
     def reply(self, status, body, content_type, extra=()):
@@ -106,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(HTTPStatus.OK, self.server.devices.list())
         elif path == "/api/rules":
             self.json(HTTPStatus.OK, {"rules": load_rules_conf()})
+        elif path.startswith("/api/agent/"):
+            self.server.assistant.route(self, url, False)
         elif path.startswith("/api/"):
             dashboard = self.selected(url.query)
             if dashboard is not None:
@@ -153,6 +158,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         path = url.path
+        if path.startswith("/api/agent/"):
+            self.server.assistant.route(self, url, True)
+            return
         if path == "/api/enroll":
             try:
                 body = self.read_json(1024)
@@ -328,6 +336,7 @@ def main():
     devices = Devices(args.state_dir.resolve(), dashboard, args.agent_address)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as httpd:
         httpd.devices = devices
+        httpd.assistant = Assistant(args.state_dir.resolve() / "assistant")
         agent_server = None
         if args.agent_address:
             agent_server = ThreadingHTTPServer((args.agent_host, args.agent_port), AgentHandler)

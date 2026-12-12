@@ -1,0 +1,152 @@
+"""OpenAI-compatible chat transport, including local servers and streamed tool calls."""
+import json
+import re
+import threading
+import time
+import urllib.request
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+
+from .llm_review import _NoRedirect, _check_url, _config
+
+DEFAULT_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+class Models:
+    def __init__(self, path):
+        self.lock = threading.Lock()
+        self.path = path
+        base, model, key = _config()
+        self.current = dict(base=base if model else DEFAULT_BASE, model=model or "qwen-plus",
+                            key=key if model else "", stream=True, tools=True, thinking="auto")
+        if path.is_file():
+            self.current = json.loads(path.read_text())
+
+    def public(self):
+        return {**{k: v for k, v in self.current.items() if k != "key"},
+                "has_key": bool(self.current["key"]), "ready": ready(self.current)}
+
+    def configure(self, data, save):
+        from dashboard.devices import write_private
+        with self.lock:
+            base = data.get("base", "").strip().rstrip("/")
+            model = data.get("model", "").strip()
+            key = data.get("key", "").strip()
+            _check_url(base)
+            if (not re.fullmatch(r"[A-Za-z0-9_./:@+-]{1,128}", model) or len(base) > 512
+                    or any(c.isspace() for c in base) or len(key) > 1024
+                    or (key and not re.fullmatch(r"[!-~]+", key))):
+                raise ValueError("检查模型名称、地址及密钥格式")
+            if not key and base == self.current["base"] and not data.get("clear"):
+                key = self.current["key"]
+            choice = dict(base=base, model=model, key=key, stream=data.get("stream") is True,
+                          tools=data.get("tools") is True, thinking=data.get("thinking", "auto"))
+            if choice["thinking"] not in ("auto", "off", "on") or not ready(choice):
+                raise ValueError("请为此服务填写密钥，本机模型可免密")
+            if save:
+                write_private(self.path, choice)
+                self.current = choice
+                return self.public()
+        message, _ = complete(choice, [{"role": "user", "content": "Reply OK or call ping."}],
+                              [tool("ping", "Test connection", {})], lambda *_: None,
+                              time.monotonic() + 45)
+        return {"ok": True, "called": bool(message.get("tool_calls"))}
+
+
+def ready(config):
+    return bool(config["model"] and (config["key"] or urlsplit(config["base"]).hostname
+                                     in ("localhost", "127.0.0.1", "::1")))
+
+
+def tool(name, description, properties, required=()):
+    return {"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "properties": properties, "required": list(required),
+                       "additionalProperties": False}}}
+
+
+def complete(config, messages, tools, emit, deadline, schema=None):
+    if not ready(config):
+        raise ValueError("请先配置模型")
+    payload = {"model": config["model"], "messages": messages,
+               "stream": config["stream"], "max_tokens": 2800}
+    if config["tools"] and tools:
+        payload["tools"] = tools
+    if schema and urlsplit(config["base"]).hostname.endswith(".aliyuncs.com") and config["model"].startswith("deepseek-v4.1-flash"):
+        payload["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "diagnosis", "strict": True, "schema": schema}}
+    if config["thinking"] != "auto" or urlsplit(config["base"]).hostname.endswith(".aliyuncs.com"):
+        payload["enable_thinking"] = config["thinking"] == "on"
+    headers = {"Content-Type": "application/json"}
+    if config["key"]:
+        headers["Authorization"] = "Bearer " + config["key"]
+    body = encode(payload).encode()
+    if len(body) > 120000:
+        raise ValueError("本轮证据已超出上下文预算，请缩小排查范围")
+    request = urllib.request.Request(config["base"] + "/chat/completions", body, headers)
+    _check_url(config["base"])
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ValueError("本轮分析已超时")
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(request, timeout=min(85, remaining)) as response:
+            return decode(response, emit, deadline)
+    except HTTPError as error:
+        raise ValueError(f"模型服务返回 HTTP {error.code}，请核对模型、密钥和工具设置") from None
+    except OSError:
+        raise ValueError("模型服务连接失败或超时，请检查地址与虚拟机网络") from None
+    except (TypeError, ValueError, IndexError, KeyError, AttributeError):
+        raise ValueError("模型返回格式异常或响应中断，可尝试关闭流式或工具调用") from None
+
+
+def decode(response, emit, deadline):
+    streaming = response.headers.get_content_type() == "text/event-stream"
+    chunks = response if streaming else [response.read(512001)]
+    calls = {}
+    text = ""
+    size = 0
+    tokens = None
+    finished = not streaming
+    for raw in chunks:
+        size += len(raw)
+        if size > 512000 or time.monotonic() > deadline:
+            raise ValueError
+        if streaming:
+            if not raw.startswith(b"data:"):
+                continue
+            raw = raw[5:].strip()
+            if raw == b"[DONE]":
+                finished = True
+                break
+        part = json.loads(raw)
+        if part.get("usage"):
+            tokens = part["usage"].get("total_tokens")
+        if not part.get("choices"):
+            continue
+        choice = part["choices"][0]
+        if choice.get("finish_reason") in ("stop", "tool_calls"):
+            finished = True
+        if choice.get("finish_reason") in ("length", "content_filter"):
+            raise ValueError
+        delta = choice.get("delta") or choice.get("message") or {}
+        content = delta.get("content") or ""
+        if content:
+            text += content
+            emit("delta", content)
+        for index, call in enumerate(delta.get("tool_calls") or []):
+            slot = calls.setdefault(call.get("index", index),
+                                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+            slot["id"] += call.get("id") or ""
+            for key in ("name", "arguments"):
+                slot["function"][key] += call.get("function", {}).get(key) or ""
+    if not finished or (not text.strip() and not calls) or len(text) > 24000:
+        raise ValueError
+    result = {"role": "assistant", "content": text}
+    if calls:
+        result["tool_calls"] = list(calls.values())
+    return result, tokens
