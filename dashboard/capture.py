@@ -123,6 +123,7 @@ class Session:
     def __init__(self, folder, mode, scene, baseline):
         self.folder = folder
         self.mode = mode
+        self.archive = None
         self.scene = scene
         self.baseline = baseline
         self.started_at = timestamp()
@@ -275,7 +276,7 @@ class Session:
                 scenes[scene] = {"events": self.counts[scene], "alerts": self.alert_counts[scene],
                                  "incomplete": scene in self.incomplete, "timeline": timeline}
             return {
-                "status": self.status, "mode": self.mode, "scene": self.scene,
+                "status": self.status, "mode": self.mode, "scene": self.scene, "archive": self.archive,
                 "started_at": self.started_at, "finished_at": self.finished_at, "error": self.error,
                 "events": sum(self.counts.values()), "read_errors": self.read_errors,
                 "baseline_active": self.baseline is not None, "session": self.folder.name,
@@ -302,7 +303,11 @@ class Session:
             source = self.scene_path(scene)
             if not source.is_file() or not source.stat().st_size:
                 continue
-            if legacy_replay or (self.mode == "replay" and scene in self.legacy - self.native):
+            if self.archive:
+                from analysis.archived import report as archived_report
+                with source.open() as stream:
+                    report = archived_report(json.loads(line) for line in stream)
+            elif legacy_replay or (self.mode == "replay" and scene in self.legacy - self.native):
                 report = {"anomalies": self.embedded[scene], "source": "recorded"}
             else:
                 try:
@@ -318,7 +323,7 @@ class Session:
                     suspect.add(scene)
                 incidents.append(incident(scene, anomaly, index, report, self.mode))
         self.report_path.write_text(json.dumps({
-            "tool": "osmedic", "capture": {"mode": self.mode, "scene": self.scene},
+            "tool": "osmedic", "capture": {"mode": self.mode, "scene": self.scene, "archive": self.archive},
             "reports": reports, "errors": errors,
         }, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         with self.lock:
@@ -578,6 +583,16 @@ class Dashboard:
                         scene = stream_scene(row)
                         if scene not in LOADERS:
                             continue
+                        if "origin" in row or row.get("event") in ("io_interval", "mem_snapshot", "oom_total"):
+                            from analysis.archived import validate
+                            digest, key = validate(row)
+                            if (targets and session.archive != digest) or (targets and key not in targets) or number > 4096:
+                                raise ValueError("一次仅可回放一份历史实验，不能混合来源或场景")
+                            session.archive = digest
+                            session.baseline = None
+                            session.scene = scene
+                        elif session.archive:
+                            raise ValueError("不能混入实机记录")
                         if scene not in targets:
                             targets[scene] = context.enter_context(session.scene_path(scene).open("wb"))
                         record = line.rstrip(b"\r\n") + b"\n"
@@ -588,6 +603,8 @@ class Dashboard:
                     raise ValueError("记录中没有六个场景的数据")
                 if session.build_reports():
                     raise ValueError("规则引擎无法解析该文件。检查 JSONL 契约和事件字段")
+                if session.archive:
+                    (session.folder / "archive.sha256").write_text(session.archive)
                 session.status = "complete"
                 session.finished_at = timestamp()
             except (OSError, ValueError):
@@ -637,6 +654,7 @@ class Dashboard:
             if scenes:
                 items.append({"session": folder.name,
                               "mode": (report.get("capture") or {}).get("mode", ""),
+                              "archive": (report.get("capture") or {}).get("archive"),
                               "scenes": scenes})
         return items
 
