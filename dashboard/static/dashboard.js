@@ -373,13 +373,16 @@ function render() {
   byId("session-note").textContent = state.started_at ? context + " · " + scopeLabel + baseline + issues
     : "选择场景与时长，或导入已有采集记录";
   const diagnosing = state.diagnosis_status === "running" || state.independent_status === "running";
-  byId("start").disabled = !deviceOnline || !device.ready || submitting || isActive() || diagnosing;
+  byId("start").disabled = !deviceOnline || !device.ready || submitting || isActive() || diagnosing || Boolean(state.followup_running);
   byId("stop").disabled = !online || submitting || state.status !== "running";
-  byId("replay").disabled = !online || submitting || isActive() || diagnosing;
+  byId("replay").disabled = !online || submitting || isActive() || diagnosing || Boolean(state.followup_running);
   byId("capture-scene").disabled = isActive();
   byId("capture-duration").disabled = isActive();
   byId("export").hidden = !state.download_ready;
   byId("export-report").hidden = !state.report_ready;
+  const followupReport = byId("download-followup");
+  followupReport.href = apiPath("diagnosis") + "&download=1";
+  followupReport.hidden = !state.followup_revision;
   renderDiagnosis();
   renderDistribution();
   renderSceneExtras();
@@ -983,14 +986,17 @@ function renderIncidents(totalAlerts) {
       return item;
     }));
     if (!entries.length) {
-      const hint = isActive() ? "采集指标实时更新，结束后生成诊断报告。" : "当前范围内没有告警。";
+      const hint = isActive() ? (activeDevice === "local"
+        ? "本机 I/O 和内存告警随观测窗口更新，结束后汇总完整报告。"
+        : "采集指标实时更新，结束后生成诊断报告。") : "当前范围内没有告警。";
       list.append(el("p", hint, "event-empty"));
     }
     list.scrollTop = scroll;
     if (focusedId) Array.from(list.children).find((item) => item.dataset.id === focusedId)?.focus({ preventScroll: true });
     incidentSignature = signature;
   }
-  const signature2 = JSON.stringify([state.session, selected]);
+  const signature2 = JSON.stringify([state.session, state.status, selected, online, submitting,
+    state.followup_running, state.followup_revision]);
   if (signature2 !== detailSignature) {
     renderDetail(selected);
     detailSignature = signature2;
@@ -1011,8 +1017,9 @@ function renderDetail(incident) {
     target.append(el("p", "选中告警后查看诊断理由、关联对象和原始证据。", "event-empty"));
     return;
   }
-  const { row, source } = incident;
-  const tags = [row.type, source === "recorded" ? "原记录告警" : "新版规则报告"];
+  const { id, row, source } = incident;
+  const tags = [row.type, source === "live" ? "实时窗口 · 暂定"
+    : source === "recorded" ? "原记录告警" : "规则报告"];
   if (severities[row.severity]) tags.push("严重度 " + severities[row.severity]);
   if (typeof row.confidence === "number") tags.push("规则置信分 " + number.format(row.confidence));
   if (row.data_quality?.complete === false) tags.push("采集证据不完整");
@@ -1035,6 +1042,28 @@ function renderDetail(incident) {
   appendList(target, "排查建议", row.recommendation);
   appendList(target, "已排除的原因", row.excluded_causes);
   appendList(target, "还需核实", row.missing_evidence);
+  if (row.scene === "io" || row.scene === "mem") {
+    const result = state.followups?.[id];
+    const active = activeDevice === "local" && state.mode === "live" && state.status === "running";
+    const follow = el("section", undefined, "followup");
+    const heading = el("div", undefined, "section-heading");
+    heading.append(el("h4", "补采证据"));
+    if (active) {
+      const button = el("button", state.followup_running === id ? "正在补采…" : "继续排查", "secondary");
+      button.type = "button";
+      button.disabled = !online || submitting || Boolean(state.followup_running);
+      button.addEventListener("click", () => act("followup", { session: state.session, incident: id }));
+      heading.append(button);
+    }
+    follow.append(heading);
+    if (result) {
+      appendList(follow, "窗口后补采的观测", result.evidence);
+      if (result.next_step) follow.append(el("p", result.next_step));
+    } else if (active) {
+      follow.append(el("p", "按告警补采约 2 秒的内核计数，并写入诊断报告。"));
+    }
+    if (active || result) target.append(follow);
+  }
   const raw = el("details");
   raw.append(el("summary", "查看关联对象和结构化证据"),
     el("pre", JSON.stringify({ 关联对象: row.related_objects, 告警: row }, null, 2)));

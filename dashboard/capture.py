@@ -1,8 +1,9 @@
 """Capture six collector streams and pass each to the upstream report CLI."""
-from collections import Counter
+from collections import Counter, deque
 from contextlib import ExitStack, nullcontext
 from datetime import datetime, timezone
 import json
+from hashlib import sha256
 import math
 from pathlib import Path
 import shutil
@@ -11,9 +12,11 @@ import subprocess
 import sys
 import tempfile
 from threading import Event, Lock, Thread
+import time
 
 from report.independent_analysis import build_independent_report
-from report.session_diagnosis import build_report
+from report.followup import SCENES as FOLLOWUP_SCENES, collect_evidence
+from report.session_diagnosis import build_report, with_followups
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "output" / "dashboard"
@@ -40,6 +43,10 @@ HEALTH_FIELDS = ("tracking_failures", "ringbuf_dropped", "aggregation_dropped",
 MAX_RECORD = 256 * 1024
 GRAPH_WINDOWS = 40
 VISIBLE_ALERTS = 60
+LIVE_INTERVAL = 5
+LIVE_SECONDS = 30
+LIVE_BYTES = 64 * 1024 * 1024
+MAX_FOLLOWUPS = 24
 
 
 def timestamp():
@@ -88,6 +95,30 @@ def graph_fields(row):
     return {}
 
 
+def incident(scene, anomaly, index, report, mode):
+    objects = anomaly.get("related_objects", [])
+    process = next((obj for obj in objects if isinstance(obj, dict) and obj.get("kind") == "process"), {})
+    row = {**anomaly, "scene": scene, "pid": anomaly.get("pid", process.get("pid")),
+           "comm": anomaly.get("comm", process.get("comm", ""))}
+    if mode == "live":
+        row.setdefault("window", report.get("window", {}))
+    if scene in FOLLOWUP_SCENES and mode == "live":
+        # A rolling report and the final report must address the same process/device.
+        identity = [scene, row.get("type"), objects]
+        if row.get("type") == "OOM_KILL":
+            identity.append(row.get("key_metrics", {}).get("oom_ts_ns", row.get("evidence_chain")))
+        index = sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:20]
+    return {"id": f"{scene}-{index}", "row": row, "source": report["source"]}
+
+
+def engine_report(path, baseline, timeout):
+    command = [sys.executable, str(ROOT / "analysis" / "report.py"), "--input", str(path), "--no-llm"]
+    if baseline:
+        command.extend(("--baseline", str(baseline)))
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=True)
+    return {**json.loads(result.stdout), "source": "engine"}
+
+
 class Session:
     def __init__(self, folder, mode, scene, baseline):
         self.folder = folder
@@ -116,6 +147,10 @@ class Session:
         self.independent_status = "idle"
         self.independent_revision = 0
         self.saved_scenes = None
+        self.positions = {scene: deque([(0, 0)], maxlen=LIVE_SECONDS + 8) for scene in FOLLOWUP_SCENES}
+        self.followups = {}
+        self.followup_running = None
+        self.followup_revision = 0
 
     @property
     def events_path(self):
@@ -156,6 +191,27 @@ class Session:
             else:
                 self.diagnosis_status = status
                 self.diagnosis_revision += 1
+
+    def followup(self, selected):
+        identifier, row = selected["id"], selected["row"]
+        started = timestamp()
+        try:
+            result = collect_evidence(row)
+        except (ValueError, OSError):
+            result = {"status": "unavailable", "evidence": ["补采期间无法读到内核计数。"]}
+        result.update({"row": row, "started_at": started})
+        with self.lock:
+            self.followups[identifier] = result
+            if len(self.followups) > MAX_FOLLOWUPS:
+                del self.followups[next(iter(self.followups))]
+            try:
+                pending = self.folder / "followups.tmp"
+                pending.write_text(json.dumps(self.followups, ensure_ascii=False), encoding="utf-8")
+                pending.replace(self.folder / "followups.json")
+            except OSError:
+                result["evidence"].append("补采结果暂存于当前会话，磁盘保存失败。")
+            self.followup_revision += 1
+            self.followup_running = None
 
     def scene_path(self, scene):
         return self.folder / (scene + ".jsonl")
@@ -229,6 +285,8 @@ class Session:
                 "diagnosis_revision": self.diagnosis_revision,
                 "independent_status": self.independent_status,
                 "independent_revision": self.independent_revision,
+                "followups": self.followups.copy(), "followup_running": self.followup_running,
+                "followup_revision": self.followup_revision,
                 "scenes": self.saved_scenes if self.saved_scenes is not None else scenes,
                 "incidents": self.incidents,
             }
@@ -247,29 +305,18 @@ class Session:
             if legacy_replay or (self.mode == "replay" and scene in self.legacy - self.native):
                 report = {"anomalies": self.embedded[scene], "source": "recorded"}
             else:
-                command = [sys.executable, str(ROOT / "analysis" / "report.py"), "--input", str(source), "--no-llm"]
-                if self.baseline:
-                    command.extend(("--baseline", str(self.baseline)))
                 try:
-                    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=50, check=True)
-                    report = json.loads(result.stdout)
+                    report = engine_report(source, self.baseline, 50)
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
                     errors[scene] = (getattr(error, "stderr", None) or str(error))[-600:]
                     continue
-                report["source"] = "engine"
             reports[scene] = report
             counts[scene] = len(report["anomalies"])
             for index, anomaly in enumerate(report["anomalies"][-VISIBLE_ALERTS:]):
                 quality = anomaly.get("data_quality") or {}
                 if quality.get("complete") is False:
                     suspect.add(scene)
-                process = next((obj for obj in anomaly.get("related_objects", [])
-                                if isinstance(obj, dict) and obj.get("kind") == "process"), {})
-                row = {**anomaly, "scene": scene, "pid": anomaly.get("pid", process.get("pid")),
-                       "comm": anomaly.get("comm", process.get("comm", ""))}
-                if self.mode == "live":
-                    row.setdefault("window", report.get("window", {}))
-                incidents.append({"id": f"{scene}-{index}", "row": row, "source": report["source"]})
+                incidents.append(incident(scene, anomaly, index, report, self.mode))
         self.report_path.write_text(json.dumps({
             "tool": "osmedic", "capture": {"mode": self.mode, "scene": self.scene},
             "reports": reports, "errors": errors,
@@ -297,6 +344,24 @@ class Dashboard:
             raise RuntimeError("请先结束正在进行的采集与分析")
         if self.session and "running" in (self.session.diagnosis_status, self.session.independent_status):
             raise RuntimeError("诊断报告生成后可开始新的采集或回放")
+        if self.session and self.session.followup_running:
+            raise RuntimeError("补采完成后可开始新的采集或回放")
+
+    def start_followup(self, identifier, alert):
+        with self.lock:
+            session = self.session
+            if session is None or identifier != session.folder.name:
+                raise RuntimeError("当前会话已变更。刷新后查看新会话")
+            with session.lock:
+                if session.mode != "live" or session.status != "running":
+                    raise RuntimeError("继续排查仅在实时采集期间可用")
+                selected = next((item for item in session.incidents if item["id"] == alert), None)
+                if not selected or selected["row"]["scene"] not in FOLLOWUP_SCENES:
+                    raise RuntimeError("告警已经滚出窗口，或当前场景不支持补采")
+                if session.followup_running:
+                    raise RuntimeError("已有补采在进行")
+                session.followup_running = alert
+            Thread(target=session.followup, args=(selected,), daemon=True).start()
 
     def start_diagnosis(self, identifier, independent=False):
         with self.lock:
@@ -321,16 +386,32 @@ class Dashboard:
     def diagnosis(self, independent=False):
         with self.lock:
             session = self.session
-            if not session:
+        if session is None:
+            return None
+        if independent:
+            if session.independent_status != "complete":
                 return None
-            status = session.independent_status if independent else session.diagnosis_status
-            path = session.independent_path if independent else session.diagnosis_path
-            if status == "complete":
-                try:
-                    return json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    return None
-        return None
+            try:
+                return json.loads(session.independent_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+        with session.lock:
+            followups = list(session.followups.values())
+            ready, status = session.diagnosis_status == "complete", session.status
+        try:
+            if ready:
+                report = json.loads(session.diagnosis_path.read_text(encoding="utf-8"))
+            elif not followups:
+                return None
+            elif status in {"complete", "failed"} and session.report_path.is_file():
+                source = json.loads(session.report_path.read_text(encoding="utf-8"))
+                report = build_report(source, session.folder.name, session.incomplete, use_model=False)
+            else:
+                report = {"session": session.folder.name, "total": len(followups), "reviewed": 0,
+                          "conflicts": 0, "text": "实时辅助诊断报告\n规则结果按采集完成后的报告汇总。\n"}
+            return with_followups(report, followups)
+        except (OSError, ValueError):
+            return None
 
     def start(self, scene, duration):
         selected = list(LOADERS) if scene == "all" else [scene]
@@ -347,6 +428,7 @@ class Dashboard:
         loader = ROOT / "build" / LOADERS[scene]
         command = ["stdbuf", "-oL", str(loader), "--duration", str(duration)]
         log = session.folder / (scene + ".log")
+        last_position = 0
         try:
             output = session.scene_path(scene).open("wb") if sink is None else nullcontext()
             with output as stream, log.open("wb") as stderr:
@@ -365,12 +447,21 @@ class Dashboard:
                                     session.read_errors += 1
                                 continue
                             record = line.rstrip(b"\r\n") + b"\n"
-                            if sink is None:
-                                stream.write(record)
-                                with session.lock:
-                                    session.add(row)
-                            else:
+                            if sink is not None:
                                 sink(record, row, scene)
+                                continue
+                            stream.write(record)
+                            point = None
+                            if scene in FOLLOWUP_SCENES:
+                                now = int(time.monotonic())
+                                if now != last_position:
+                                    stream.flush()
+                                    point = (now, stream.tell())
+                                    last_position = now
+                            with session.lock:
+                                session.add(row)
+                                if point:
+                                    session.positions[scene].append(point)
                         code = child.wait()
                     finally:
                         done.set()
@@ -381,12 +472,57 @@ class Dashboard:
                 session.problems[scene] = str(error)
                 session.incomplete.add(scene)
 
+    def live_reports(self, session, scenes, done):
+        while not done.wait(LIVE_INTERVAL):
+            reports = {}
+            for scene in scenes:
+                with session.lock:
+                    positions = list(session.positions[scene])
+                latest, end = positions[-1]
+                if not end or time.monotonic() - latest > LIVE_INTERVAL * 2:
+                    continue
+                offset = next((pos for tick, pos in reversed(positions[:-1])
+                               if tick <= latest - LIVE_SECONDS), positions[0][1])
+                start = max(offset, end - LIVE_BYTES)
+                snapshot = session.folder / (scene + ".live.tmp")
+                try:
+                    with session.scene_path(scene).open("rb") as source, snapshot.open("wb") as target:
+                        source.seek(start)
+                        if start != offset:
+                            source.readline(MAX_RECORD + 1)
+                        remaining = end - source.tell()
+                        while remaining > 0:
+                            block = source.read(min(remaining, 1024 * 1024))
+                            if not block:
+                                break
+                            target.write(block)
+                            remaining -= len(block)
+                    reports[scene] = engine_report(snapshot, session.baseline, 10)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    continue
+                finally:
+                    snapshot.unlink(missing_ok=True)
+            with session.lock:
+                if done.is_set():
+                    return
+                session.incidents = [
+                    {**incident(scene, row, index, report, "live"), "source": "live"}
+                    for scene, report in reports.items()
+                    for index, row in enumerate(report["anomalies"][-VISIBLE_ALERTS:])
+                ]
+                session.alert_counts = Counter({scene: len(report["anomalies"]) for scene, report in reports.items()})
+
     def capture(self, session, scenes, duration):
         workers = [Thread(target=self.collect, args=(session, scene, duration), daemon=True) for scene in scenes]
+        live_done = Event()
+        live_scenes = [scene for scene in scenes if scene in FOLLOWUP_SCENES]
+        if live_scenes:
+            Thread(target=self.live_reports, args=(session, live_scenes, live_done), daemon=True).start()
         for worker in workers:
             worker.start()
         for worker in workers:
             worker.join()
+        live_done.set()
         self.finish(session, scenes, merge=True)
 
     def finish(self, session, scenes, merge=False):

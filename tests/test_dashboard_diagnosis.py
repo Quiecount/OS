@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 from dashboard.__main__ import Handler
 from dashboard.capture import Dashboard, Session
+from dashboard.devices import Devices
 from report import llm_review
 
 
@@ -67,7 +68,7 @@ class DashboardDiagnosisTest(unittest.TestCase):
         self.session.report_path.write_text(json.dumps(self.source, ensure_ascii=False), encoding="utf-8")
         self.dashboard.session = self.session
         server, self.base = run_server(self, Handler)
-        server.dashboard = self.dashboard
+        server.devices = Devices(self.folder / "devices", self.dashboard)
 
     def get(self, path):
         with urlopen(self.base + path, timeout=3) as response:
@@ -139,7 +140,7 @@ class DashboardDiagnosisTest(unittest.TestCase):
         self.assertIn("历史回放", report["text"])
         self.assertNotIn("观测窗口", report["text"])
         self.assertEqual([len(json.loads(body["messages"][1]["content"])["anomalies"])
-                          for _, body in model.requests], [8, 8, 3])
+                          for _, body in model.requests], [4, 4, 4, 4, 3])
         self.assertEqual(self.get("/api/report").decode(), original)
 
     def test_legacy_alert_text_is_not_sent_to_the_model(self):
@@ -156,6 +157,40 @@ class DashboardDiagnosisTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as ctx:
             self.start_report("session-previous")
         self.assertEqual(ctx.exception.code, 409)
+
+    def start_followup(self):
+        request = Request(self.base + "/api/followup", data=json.dumps({
+            "session": self.folder.name, "incident": "alert-io",
+        }).encode(), headers={"Content-Type": "application/json"})
+        with urlopen(request, timeout=3) as response:
+            self.assertEqual(response.status, 202)
+
+    def test_replay_cannot_sample_current_pid(self):
+        with self.assertRaises(HTTPError) as ctx:
+            self.start_followup()
+        self.assertEqual(ctx.exception.code, 409)
+
+    def test_live_alert_collects_evidence_for_report(self):
+        self.session.mode = "live"
+        self.session.status = "running"
+        row = anomaly("AIO_COMPLETION_WAIT", "等待应用取回")
+        row.update(scene="io", related_objects=[])
+        self.session.incidents = [{"id": "alert-io", "row": row, "source": "live"}]
+        self.start_followup()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = json.loads(self.get("/api/state"))
+            if state.get("followup_revision"):
+                break
+            time.sleep(0.04)
+        result = state["followups"]["alert-io"]
+        self.assertEqual(result["status"], "complete")
+        self.assertIn("process", result["limits"])
+        self.assertIn("cpu_iowait_ticks", result["metrics"])
+        report = json.loads(self.get("/api/diagnosis"))
+        self.assertIn("继续排查", report["text"])
+        self.assertIn("等待应用取回", report["text"])
+        self.assertIn("CPU iowait", report["text"])
 
     def test_bailian_deepseek_requests_structured_reviews(self):
         rows = {"anomalies": [anomaly("NET_LATENCY", "UDP 响应变慢")]}

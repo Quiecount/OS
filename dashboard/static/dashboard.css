@@ -227,6 +227,9 @@ canvas { width: 100%; height: 180px; display: block; }
 .detail h4 { font-size: 13px; margin: 12px 0 5px; }
 .detail .tag { color: var(--muted); font: 11px var(--mono); overflow-wrap: anywhere; margin-top: 4px; }
 .detail .tag[data-warning="true"] { color: var(--rust); }
+.followup { margin-top: 14px; padding: 10px 12px; border-left: 3px solid #527961; background: #f1f6f1; border-radius: 4px; }
+.followup .section-heading { flex-wrap: wrap; margin-bottom: 6px; }
+.followup .section-heading h4 { margin: 0; }
 .metric-list { margin: 5px 0 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 5px 10px; font-size: 12px; }
 .metric-list dt, .metric-list dd { overflow-wrap: anywhere; margin: 0; }
 .metric-list dt { color: var(--muted); }

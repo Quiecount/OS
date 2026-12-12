@@ -163,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
         if path not in {"/api/start", "/api/stop", "/api/replay", "/api/diagnosis",
-                        "/api/independent-analysis"}:
+                        "/api/independent-analysis", "/api/followup"}:
             self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
             return
         dashboard = self.selected(url.query)
@@ -201,8 +201,16 @@ class Handler(BaseHTTPRequestHandler):
                     dashboard.start(scene, duration)
                 elif path == "/api/stop":
                     dashboard.stop()
-                else:
+                elif path in {"/api/diagnosis", "/api/independent-analysis"}:
                     dashboard.start_diagnosis(body.get("session"), independent=path == "/api/independent-analysis")
+                    self.json(HTTPStatus.ACCEPTED, {"ok": True})
+                    return
+                else:
+                    if not isinstance(body.get("incident"), str):
+                        raise ValueError("请选择要排查的告警")
+                    if parse_qs(url.query).get("device", ["local"])[0] != "local":
+                        raise RuntimeError("继续排查仅支持本机设备")
+                    dashboard.start_followup(body.get("session"), body["incident"])
                     self.json(HTTPStatus.ACCEPTED, {"ok": True})
                     return
             self.json(HTTPStatus.OK, {"ok": True})

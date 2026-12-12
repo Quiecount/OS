@@ -38,14 +38,14 @@ def evidence_lines(title, values):
     return [f"{title} · {value}" for value in values] if isinstance(values, list) else []
 
 
-def build_report(source, session, incomplete=()):
+def build_report(source, session, incomplete=(), use_model=True):
     reports = source["reports"]
     scenes = {
         key: [dict(anomaly, llm_review=None) for anomaly in report["anomalies"]]
         for key, report in reports.items()
     }
     selected = select_across_scenes(
-        [scenes[key] for key, report in reports.items() if report.get("source") == "engine"],
+        [scenes[key] for key, report in reports.items() if use_model and report.get("source") == "engine"],
         MAX_REVIEWS,
     )
     for start in range(0, len(selected), REVIEWS_PER_REQUEST):
@@ -74,7 +74,7 @@ def build_report(source, session, incomplete=()):
     if len(details) < total:
         lines.append(f"下方列出 {len(details)} 条告警，完整记录见规则报告 JSON。")
     engine_total = sum(len(scenes[key]) for key, report in reports.items() if report.get("source") == "engine")
-    if engine_total > MAX_REVIEWS:
+    if use_model and engine_total > MAX_REVIEWS:
         lines.append(f"本次按场景选取 {MAX_REVIEWS} 条规则告警供模型复核。")
     reasons = {review["reason"] for review in reviews if review["status"] == "unavailable"}
     for reason in sorted(reasons):
@@ -110,3 +110,21 @@ def build_report(source, session, incomplete=()):
         "session": session, "total": total, "reviewed": reviewed,
         "conflicts": conflicts, "text": "\n".join(lines) + "\n",
     }
+
+
+def with_followups(report, results):
+    if not results:
+        return report
+    report = {**report, "followup_count": len(results)}
+    lines = ["", "继续排查 · 告警发生后补采的观测", ""]
+    for item in results:
+        row = item["row"]
+        lines.append(f"{SCENES[row['scene']]} · {row['type']} · PID {row.get('pid') or '未知'}")
+        lines.append("规则根因 · " + (row.get("suspected_root_cause") or "证据不足"))
+        lines.append(f"补采时间 · {item['started_at']}，持续 {item.get('seconds', 0):g} 秒")
+        lines.extend(evidence_lines("补采证据", item["evidence"]))
+        if item.get("next_step"):
+            lines.append("下一步 · " + item["next_step"])
+        lines.append("")
+    report["text"] += "\n".join(lines)
+    return report
