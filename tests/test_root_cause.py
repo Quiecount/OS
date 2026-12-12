@@ -43,6 +43,34 @@ def proposal(local, hypothesis="CPU_BUSY", index=0, ref_index=0):
 
 
 class RootCauseTest(unittest.TestCase):
+    def test_sched_delay_requires_correlated_adjacent_measurements(self):
+        from analysis.engine import evaluate_cpu
+        from analysis.windowing import aggregate
+
+        def evaluate(*, start=11, incomplete=False, duplicate=False, over=2, gap=0, threshold=5000000):
+            rows = []
+            for sec in range(6, 14):
+                stamp = sec if sec < 10 else (10 if duplicate else sec) + gap
+                rows.append(dict(scene="cpu", event="cpu_metric", ts_ns=stamp * 10**9,
+                                 window={"start": str(stamp)}, comm="worker", pid=51,
+                                 process_start_ticks=11 if sec < 10 else start, cpu_sample_valid=True,
+                                 window_incomplete=incomplete and sec == 13, runq_wait_ms=120,
+                                 runq_threshold_ns=threshold, runq_samples=100, runq_over_threshold_samples=over))
+            rows.append(dict(scene="cpu", event="diagnosis", type="SCHED_DELAY", ts_ns=7 * 10**9,
+                             pid=51, comm="worker", window={"start": "7"},
+                             key_metrics=dict(baseline_p99_ns=1000000, runqlat_p99_ns=6000000,
+                                              samples=100, over_threshold_samples=over)))
+            wins, health, *_ = aggregate(map(json.dumps, rows), 10)
+            return evaluate_cpu(wins, {"consecutive_windows": 2}, health)
+
+        item, = evaluate()
+        self.assertEqual(item["key_metrics"]["wait_seconds_by_window"], [4, 4])
+        self.assertEqual(item["key_metrics"]["fired_windows"], 1)
+        for case in [dict(start=12), dict(incomplete=True), dict(duplicate=True),
+                     dict(over=1), dict(gap=10), dict(threshold=1000)]:
+            with self.subTest(**case):
+                self.assertEqual(evaluate(**case), [])
+
     def test_extended_mechanisms_and_invalid_error_ratio(self):
         for kind in ("SYSCALL_ERROR_STORM", "CPU_THREAD_CONTENTION"):
             self.assertEqual(analyze(row(kind))["analyses"][0]["status"], "supported_mechanism")

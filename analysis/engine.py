@@ -958,6 +958,36 @@ def evaluate_syscall(windows, rules, health):
     return anomalies
 
 
+def _schedule_support(windows, entries):
+    """只为单窗调度告警补证。用原始秒窗绑定告警和进程实例，禁止跨 PID 生命周期拼接。"""
+    anchor = entries[0][0]
+    for (pid, comm, start), seconds in anchor.get("cpu_wait", {}).items():
+        if len(seconds) < 4 or pid != entries[0][1].get("pid"):
+            continue
+        matched = {}
+        for _, row in entries:
+            m = row.get("key_metrics") or {}
+            threshold = 5 * (m.get("baseline_p99_ns") or 0)
+            span = row.get("window")
+            if (row.get("comm") != comm or row.get("window_incomplete") or not span
+                    or threshold <= 0 or (m.get("runqlat_p99_ns") or 0) <= threshold
+                    or (m.get("over_threshold_samples") or 0) * 100 <= (m.get("samples") or 0)):
+                continue
+            for second, point in seconds.items():
+                if point == (span, threshold, m.get("samples"), m.get("over_threshold_samples")):
+                    matched[second] = row
+        if not matched:
+            continue
+        for other in windows:
+            if abs(other["index"] - anchor["index"]) != 1:
+                continue
+            adjacent = other.get("cpu_wait", {}).get((pid, comm, start), {})
+            if len(adjacent) >= 4:
+                return list(matched.values()), {"process_start_ticks": start,
+                                                "wait_seconds_by_window": [len(seconds), len(adjacent)]}
+    return [], {}
+
+
 def evaluate_cpu(windows, rules, health):
     """场景2：CPU_HOG / SCHED_DELAY / CPU_THREAD_CONTENTION。
 
@@ -969,10 +999,15 @@ def evaluate_cpu(windows, rules, health):
     anomalies = []
     for (kind, pid), entries in grouped.items():
         streak = _longest_streak([w["index"] for w, _ in entries])
-        if streak < rules["consecutive_windows"]:
-            continue
         fire_wins = {w["index"] for w, _ in entries}
         rows = [r for _, r in entries]
+        support = {}
+        if streak < rules["consecutive_windows"]:
+            if kind != "SCHED_DELAY" or len(fire_wins) != 1 or rules["consecutive_windows"] != 2:
+                continue
+            rows, support = _schedule_support(windows, entries)
+            if not rows:
+                continue
         comm = rows[0].get("comm", "")
         first = rows[0].get("key_metrics") or {}
         sustained = len(fire_wins)
@@ -1042,6 +1077,7 @@ def evaluate_cpu(windows, rules, health):
                     {"kind": "process", "pid": pid, "comm": comm},
                 ],
                 "key_metrics": {
+                    **support,
                     "runqlat_p99_ns": p99_max,
                     "baseline_p99_ns": baseline,
                     "samples": samples,
@@ -1057,6 +1093,8 @@ def evaluate_cpu(windows, rules, health):
                        p99_max / baseline if baseline else 0)),
                 "evidence_chain": [
                     "C 检测器在 %d 个窗口触发（最长连续 %d 窗）" % (sustained, streak),
+                    *(["同一进程实例在告警窗及相邻窗分别有 %d 和 %d 个采样秒排队 ≥100 ms，每秒至少 20 个样本"
+                       % tuple(support["wait_seconds_by_window"])] if support else []),
                     "runqlat P99 峰值 %.2f ms，触发窗内累计 %d 次等待样本"
                     "（其中 %d 次超过阈值）"
                     % (p99_max / 1e6, samples, over),
