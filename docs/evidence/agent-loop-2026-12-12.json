@@ -1,0 +1,381 @@
+{
+  "date": "2026-12-12",
+  "unit": "single-scene file, same-data regression only",
+  "verified_sha256": 420,
+  "replay": {
+    "cpu": {
+      "positive": 30,
+      "matched": 30,
+      "control": 30,
+      "control_hints": 0,
+      "additional": [
+        {
+          "source": "series",
+          "group": "38-61",
+          "scene": "cpu",
+          "truth": true,
+          "names": [
+            "就绪队列排队",
+            "持续计算占用"
+          ],
+          "match": true
+        }
+      ]
+    },
+    "io": {
+      "positive": 30,
+      "matched": 30,
+      "control": 60,
+      "control_hints": 0,
+      "additional": []
+    },
+    "lock": {
+      "positive": 30,
+      "matched": 30,
+      "control": 60,
+      "control_hints": 0,
+      "additional": []
+    },
+    "mem": {
+      "positive": 30,
+      "matched": 30,
+      "control": 30,
+      "control_hints": 0,
+      "additional": []
+    },
+    "net": {
+      "positive": 30,
+      "matched": 30,
+      "control": 30,
+      "control_hints": 0,
+      "additional": []
+    },
+    "syscall": {
+      "positive": 30,
+      "matched": 30,
+      "control": 30,
+      "control_hints": 0,
+      "additional": []
+    }
+  },
+  "trials": [
+    {
+      "kind": "nice",
+      "no_confirm_blocked": true,
+      "initial": 0,
+      "changed": 5,
+      "final": 0,
+      "measurement": {
+        "recorded_at": 1797070402,
+        "before": {
+          "cpu_pct": 49.96,
+          "runq_ms_s": 500.75,
+          "io_mib_s": 0.0,
+          "peer_cpu_pct": 49.9,
+          "peer_runq_ms_s": 499.42,
+          "peer_io_mib_s": 0.0,
+          "windows": [
+            {
+              "cpu_pct": 49.96,
+              "runq_ms_s": 500.75,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 48.96,
+              "peer_runq_ms_s": 500.65,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 48.96,
+              "runq_ms_s": 499.75,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 49.96,
+              "peer_runq_ms_s": 499.42,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 49.96,
+              "runq_ms_s": 502.42,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 49.9,
+              "peer_runq_ms_s": 499.24,
+              "peer_io_mib_s": 0.0
+            }
+          ]
+        },
+        "setting_verified": true,
+        "outcome": "improved",
+        "conclusion": "对照任务调度等待下降至少 20%，仍需复核业务延迟。",
+        "after": {
+          "cpu_pct": 24.97,
+          "runq_ms_s": 753.86,
+          "io_mib_s": 0.0,
+          "peer_cpu_pct": 74.92,
+          "peer_runq_ms_s": 246.85,
+          "peer_io_mib_s": 0.0,
+          "windows": [
+            {
+              "cpu_pct": 24.97,
+              "runq_ms_s": 753.86,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 74.92,
+              "peer_runq_ms_s": 247.53,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 23.98,
+              "runq_ms_s": 745.78,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 75.94,
+              "peer_runq_ms_s": 246.68,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 24.98,
+              "runq_ms_s": 756.38,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 73.94,
+              "peer_runq_ms_s": 246.85,
+              "peer_io_mib_s": 0.0
+            }
+          ]
+        },
+        "evaluated_metric": "peer_runq_ms_s",
+        "change_pct": -50.6
+      },
+      "undo": {
+        "recorded_at": 1797070408,
+        "before": {
+          "cpu_pct": 24.97,
+          "runq_ms_s": 753.86,
+          "io_mib_s": 0.0,
+          "peer_cpu_pct": 74.92,
+          "peer_runq_ms_s": 246.85,
+          "peer_io_mib_s": 0.0,
+          "windows": [
+            {
+              "cpu_pct": 24.97,
+              "runq_ms_s": 753.86,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 74.92,
+              "peer_runq_ms_s": 247.53,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 23.98,
+              "runq_ms_s": 745.78,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 75.94,
+              "peer_runq_ms_s": 246.68,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 24.98,
+              "runq_ms_s": 756.38,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 73.94,
+              "peer_runq_ms_s": 246.85,
+              "peer_io_mib_s": 0.0
+            }
+          ]
+        },
+        "setting_verified": true,
+        "outcome": "restored",
+        "conclusion": "已核对原配置，回滚后测量供对照，不等于业务恢复。",
+        "after": {
+          "cpu_pct": 49.81,
+          "runq_ms_s": 500.54,
+          "io_mib_s": 0.0,
+          "peer_cpu_pct": 48.96,
+          "peer_runq_ms_s": 501.31,
+          "peer_io_mib_s": 0.0,
+          "windows": [
+            {
+              "cpu_pct": 49.81,
+              "runq_ms_s": 502.33,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 49.81,
+              "peer_runq_ms_s": 499.4,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 48.96,
+              "runq_ms_s": 500.54,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 48.96,
+              "peer_runq_ms_s": 501.31,
+              "peer_io_mib_s": 0.0
+            },
+            {
+              "cpu_pct": 49.96,
+              "runq_ms_s": 497.57,
+              "io_mib_s": 0.0,
+              "peer_cpu_pct": 48.96,
+              "peer_runq_ms_s": 501.98,
+              "peer_io_mib_s": 0.0
+            }
+          ]
+        },
+        "evaluated_metric": "peer_runq_ms_s",
+        "change_pct": 103.1
+      }
+    },
+    {
+      "kind": "ionice",
+      "no_confirm_blocked": true,
+      "initial": "none：优先级 0",
+      "changed": "idle",
+      "final": "none：优先级 0",
+      "measurement": {
+        "recorded_at": 1797070412,
+        "before": {
+          "cpu_pct": 7.99,
+          "runq_ms_s": 6.19,
+          "io_mib_s": 11.991,
+          "peer_cpu_pct": 6.99,
+          "peer_runq_ms_s": 9.6,
+          "peer_io_mib_s": 11.991,
+          "windows": [
+            {
+              "cpu_pct": 7.99,
+              "runq_ms_s": 5.47,
+              "io_mib_s": 11.984,
+              "peer_cpu_pct": 6.99,
+              "peer_runq_ms_s": 8.84,
+              "peer_io_mib_s": 11.984
+            },
+            {
+              "cpu_pct": 9.99,
+              "runq_ms_s": 6.19,
+              "io_mib_s": 11.991,
+              "peer_cpu_pct": 6.99,
+              "peer_runq_ms_s": 9.6,
+              "peer_io_mib_s": 11.991
+            },
+            {
+              "cpu_pct": 7.99,
+              "runq_ms_s": 17.22,
+              "io_mib_s": 12.021,
+              "peer_cpu_pct": 5.99,
+              "peer_runq_ms_s": 25.34,
+              "peer_io_mib_s": 12.021
+            }
+          ]
+        },
+        "setting_verified": true,
+        "outcome": "unchanged",
+        "conclusion": "对照指标变化不足 20%，未观察到明确收益，建议回滚。",
+        "after": {
+          "cpu_pct": 6.0,
+          "runq_ms_s": 1.31,
+          "io_mib_s": 11.991,
+          "peer_cpu_pct": 5.0,
+          "peer_runq_ms_s": 2.1,
+          "peer_io_mib_s": 11.991,
+          "windows": [
+            {
+              "cpu_pct": 6.0,
+              "runq_ms_s": 2.52,
+              "io_mib_s": 11.991,
+              "peer_cpu_pct": 5.0,
+              "peer_runq_ms_s": 0.83,
+              "peer_io_mib_s": 11.991
+            },
+            {
+              "cpu_pct": 4.99,
+              "runq_ms_s": 0.86,
+              "io_mib_s": 11.983,
+              "peer_cpu_pct": 6.99,
+              "peer_runq_ms_s": 2.1,
+              "peer_io_mib_s": 12.014
+            },
+            {
+              "cpu_pct": 7.0,
+              "runq_ms_s": 1.31,
+              "io_mib_s": 12.023,
+              "peer_cpu_pct": 5.0,
+              "peer_runq_ms_s": 2.3,
+              "peer_io_mib_s": 11.991
+            }
+          ]
+        },
+        "evaluated_metric": "peer_io_mib_s",
+        "change_pct": 0.0
+      },
+      "undo": {
+        "recorded_at": 1797070418,
+        "before": {
+          "cpu_pct": 6.0,
+          "runq_ms_s": 1.31,
+          "io_mib_s": 11.991,
+          "peer_cpu_pct": 5.0,
+          "peer_runq_ms_s": 2.1,
+          "peer_io_mib_s": 11.991,
+          "windows": [
+            {
+              "cpu_pct": 6.0,
+              "runq_ms_s": 2.52,
+              "io_mib_s": 11.991,
+              "peer_cpu_pct": 5.0,
+              "peer_runq_ms_s": 0.83,
+              "peer_io_mib_s": 11.991
+            },
+            {
+              "cpu_pct": 4.99,
+              "runq_ms_s": 0.86,
+              "io_mib_s": 11.983,
+              "peer_cpu_pct": 6.99,
+              "peer_runq_ms_s": 2.1,
+              "peer_io_mib_s": 12.014
+            },
+            {
+              "cpu_pct": 7.0,
+              "runq_ms_s": 1.31,
+              "io_mib_s": 12.023,
+              "peer_cpu_pct": 5.0,
+              "peer_runq_ms_s": 2.3,
+              "peer_io_mib_s": 11.991
+            }
+          ]
+        },
+        "setting_verified": true,
+        "outcome": "restored",
+        "conclusion": "已核对原配置，回滚后测量供对照，不等于业务恢复。",
+        "after": {
+          "cpu_pct": 7.99,
+          "runq_ms_s": 2.37,
+          "io_mib_s": 11.992,
+          "peer_cpu_pct": 6.0,
+          "peer_runq_ms_s": 2.61,
+          "peer_io_mib_s": 11.992,
+          "windows": [
+            {
+              "cpu_pct": 7.99,
+              "runq_ms_s": 1.82,
+              "io_mib_s": 11.992,
+              "peer_cpu_pct": 6.0,
+              "peer_runq_ms_s": 1.87,
+              "peer_io_mib_s": 11.992
+            },
+            {
+              "cpu_pct": 7.99,
+              "runq_ms_s": 2.57,
+              "io_mib_s": 11.991,
+              "peer_cpu_pct": 6.0,
+              "peer_runq_ms_s": 6.36,
+              "peer_io_mib_s": 11.991
+            },
+            {
+              "cpu_pct": 7.99,
+              "runq_ms_s": 2.37,
+              "io_mib_s": 12.021,
+              "peer_cpu_pct": 5.99,
+              "peer_runq_ms_s": 2.61,
+              "peer_io_mib_s": 12.021
+            }
+          ]
+        },
+        "evaluated_metric": "peer_io_mib_s",
+        "change_pct": 0.0
+      }
+    }
+  ]
+}
