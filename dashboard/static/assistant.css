@@ -30,31 +30,74 @@
 .suggest::after { content: "↗"; float: right; color: #42775e; }
 .a-link:hover, .a-link[aria-current], .suggest:hover { background: #e4eee6; }
 .ask, .answer { line-height: 1.8; margin: 16px 0; }
-.ask { max-width: 86%; background: #eaf2ea; border-radius: 14px 14px 2px 14px; margin-left: auto; padding: 9px 16px; }
-.answer { color: #293d36; line-height: 1.85; }
-.answer > small { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.answer > small::before { content: ""; background: var(--accent); width: 8px; height: 8px; border-radius: 50%; }
-.answer h3, .answer h4 { color: var(--pine); line-height: 1.5; margin: 22px 0 8px; }
-.answer h3 { font-size: 17px; padding-left: 10px; border-left: 3px solid #508169; }
-.answer h4 { font-size: 15px; }
-.answer p, .answer ul, .answer ol { margin: 8px 0; }
-.answer ul, .answer ol { padding-left: 1.6em; }
-.answer li { margin: 5px 0; padding-left: 3px; }
-.answer li::marker { color: #377357; font-weight: 650; }
-.answer strong { color: #163f30; font-weight: 700; }
+.ask { max-width: 86%; width: fit-content; background: #eaf2ea; border-radius: 14px 14px 2px 14px; margin-left: auto; padding: 9px 16px; }
+.answer { color: #344a42; font-size: 15px; line-height: 1.85; margin: 22px 0 32px; }
+.answer > small { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font: 12px/1.5 var(--mono); }
+.answer > small::before { content: "Agent"; background: var(--pine); color: #fff; border-radius: 6px 6px 6px 1px;
+  font: 650 12px/1.5 var(--body); padding: 2px 8px; }
+.answer h3, .answer h4 { color: var(--pine); line-height: 1.5; margin: 22px 0 9px; }
+.answer h3 { font-size: 19px; letter-spacing: -.02em; padding-left: 11px; border-left: 4px solid #488067; }
+.answer h4 { font-size: 16px; }
+.answer p, .answer ul, .answer ol { margin: 9px 0; }
+.answer ul, .answer ol { padding-left: 1.55em; }
+.answer li { margin: 7px 0; padding-left: 4px; }
+.answer li::marker { color: #327052; font-weight: 700; }
+.answer ol > li::marker { font-family: var(--mono); font-size: 1.07em; }
+.answer strong { color: #143f2f; font-weight: 700; }
 .answer code { font: .91em/1.65 var(--mono); }
-.answer :not(pre) > code { background: #eaf1ec; color: #20553f; padding: 2px 5px; border-radius: 4px; }
-.answer pre { white-space: pre; background: var(--pine); color: #eef7ee; border-radius: 8px; padding: 14px; }
+.answer :not(pre) > code { background: #edf2ef; color: #225342; padding: 1px 4px; border-radius: 4px; }
+.reply-value, .reply-pid { display: inline-block; max-width: 100%; }
+.reply-value { color: #994116; font-weight: 650; font-variant-numeric: tabular-nums; }
+.reply-index { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.reply-jump { font-size: 13px; padding: 4px 10px; background: #fff; color: #20553f; border: 1px solid #c8dbd0;
+  border-radius: 7px; cursor: pointer; }
+.reply-jump:hover, .reply-jump:focus-visible { background: #eaf2ea; }
+.answer .reply-more { border: 0; }
+.answer .reply-more > summary { color: #235940; font-size: 13px; font-weight: 650; padding: 0; }
+.reply-lead h4:first-child { margin: 0; }
+.reply-scene h3:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 5px; }
+.reply-lead { margin: 0 0 16px; padding: 14px 17px; background: #eff6f1; border-radius: 3px 12px 12px 3px;
+  border-left: 4px solid #397a5a; color: #294a3b; }
+.reply-lead p:first-child { margin-top: 0; font-size: 16px; color: #163f30; }
+.reply-lead p:last-child { margin-bottom: 0; }
+.reply-lead strong:first-child { font-size: 17px; }
+.reply-lead + .reply-scene { padding-top: 0; }
+.reply-scene { padding: 18px 0; border-bottom: 1px solid var(--line); }
+.reply-scene h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  color: #154d36; font-size: 19px; border-left: none; padding: 0; margin: 0 0 8px; }
+.reply-scene h4 { margin: 6px 0; }
+.reply-refs { display: inline-flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
+.reply-ref { display: inline-block; cursor: pointer; vertical-align: .12em; background: #f4f8f5; color: #235940;
+  border: 1px solid #c5dbce; border-radius: 5px; padding: 1px 5px; font: 600 12px/1.45 var(--mono); }
+span.reply-ref { cursor: default; }
+button.reply-ref:hover, button.reply-ref:focus-visible { background: #235940; color: white; }
+#a-evidence details[open] > summary { color: #154d36; font-weight: 650; }
+.reply-check { margin: 12px 0 0; padding: 11px 14px; background: #f5f7f5; font-size: 14px; border-radius: 8px; }
+.reply-check strong { display: block; margin-bottom: 3px; font-size: 13px; }
+.reply-check strong::before { content: "↳"; margin-right: 6px; }
+.reply-code { margin: 14px 0; color: #eef7ee; border-radius: 9px; background: var(--pine); overflow: hidden; }
+.reply-code > div { display: flex; align-items: center; justify-content: space-between; font: 12px var(--mono);
+  padding: 7px 13px; color: #bcd5c9; background: #253f37; }
+.reply-copy { border: 0; background: transparent; color: #eef7ee; cursor: pointer; padding: 3px; }
+.reply-copy:hover { color: var(--accent); }
+.answer pre { white-space: pre; margin: 0; padding: 14px; }
 .answer pre code { font-size: 13px; }
-.answer blockquote { margin: 10px 0; padding: 9px 14px; border-left: 3px solid var(--accent); background: #fcf7f0; }
+.answer blockquote { margin: 14px 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: #fff6eb; color: #79401c; }
 .answer hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .answer > div > :first-child { margin-top: 0; }
 .answer .line-btn { margin-top: 12px; }
-.reply-table { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; }
-.reply-table table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
-.reply-table th, .reply-table td { padding: 7px 12px; min-width: 6em; }
-.reply-table th { background: #eaf1ec; }
+.reply-table { overflow-x: auto; margin: 14px 0; border: 1px solid var(--line); border-radius: 9px; }
+.reply-table table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.7; text-align: left; }
+.reply-table th, .reply-table td { padding: 9px 11px; min-width: 7em; vertical-align: top; }
+.reply-table th:first-child, .reply-table td:first-child { min-width: 4em; }
+.reply-table th { background: #e7f0e9; color: #1e4d38; }
 .reply-table td { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.reply-table tr:nth-child(even) td { background: #f8faf8; }
+@media (max-width: 700px) {
+  .reply-lead { padding: 11px; }
+  .reply-table th, .reply-table td { padding: 7px 9px; }
+  .answer h3 { font-size: 17px; }
+}
 #a-progress { padding: 6px 0; }
 #a-form { padding: 10px; border: 1px solid #bdcfc3; border-radius: 12px; }
 #a-form:focus-within { border-color: #517968; box-shadow: 0 0 0 2px #52736312; }
@@ -69,6 +112,17 @@
 .a-matrix > :nth-child(-n+4) { background: #e9f1e9; }
 .a-matrix p { margin: 4px 0 12px; }
 .a-action { padding: 10px; margin: 8px 0; border: 1px solid #e8c198; border-radius: 8px; background: #fff9f2; }
+.a-action > p, .a-verdict p { margin: 6px 0; font-size: 13px; }
+.a-restored > summary { color: #24593e; font-weight: 650; font-size: 13px; }
+.a-verdict { padding: 10px; margin: 9px 0; background: white; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.a-verdict > strong:first-child { display: block; color: #7a470c; }
+.a-verdict[data-outcome="improved"] > strong:first-child, .a-verdict[data-outcome="restored"] > strong:first-child { color: #186040; }
+.a-verdict[data-outcome="worse"] > strong:first-child { color: #9b301c; }
+.a-mechanisms { margin-top: 15px; }
+.a-mechanisms > summary { font-size: 15px; font-weight: 650; color: #214f3d; padding: 12px 0; }
+.a-mechanisms section { background: #f5f8f5; padding: 14px; border-radius: 9px; margin-bottom: 10px; }
+.a-mechanisms p { display: flex; gap: 12px; font-size: 14px; margin: 6px 0; }
+.a-mechanisms b { flex-shrink: 0; color: #3a6a57; }
 #a-dialog { width: min(480px,95vw); color: var(--ink); padding: 24px; border-radius: 14px; border: 1px solid var(--line); }
 #a-dialog::backdrop { background: #12282264; }
 #a-dialog label { display: block; font-size: 13px; margin: 12px 0; }
