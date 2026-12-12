@@ -154,6 +154,8 @@ static int emit_window(int fd, FILE *out, unsigned int top,
             fprintf(out, "{\"scene\":\"cpu\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
                     (unsigned long long)monitor_now_ns(CLOCK_MONOTONIC), r->pid, r->stats.uid);
             monitor_json_string(out, r->stats.comm);
+            if (r->process_start_ticks)
+                fprintf(out, ",\"process_start_ticks\":%llu", r->process_start_ticks);
             fputs(",\"schema_version\":1,\"event\":\"cpu_metric\",\"window\":{\"start\":", out);
             monitor_json_string(out, start);
             fputs(",\"end\":", out);
