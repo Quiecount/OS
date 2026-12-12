@@ -120,6 +120,8 @@ I/O 使用专用临时文件运行 fio（4 KiB 随机直写、深度 64、限速
 - [接口契约](docs/接口契约.md) · [规则引擎](docs/开发指南_阶段3_规则诊断引擎.md) · [网络场景](docs/开发指南_场景6_网络服务延迟.md)
 - [阶段成果总结](docs/成果总结.md) · [历史五场景版本和复现实验命令](https://github.com/Quiecount/OS/tree/3caba1d59ab6bbfa6c9cd147bbcf00bf41ca7914)
 
+[整合面板使用指南](docs/使用指南_dashboard诊断面板.md) · [多虚拟机采集](docs/使用指南_多虚拟机采集.md) · [系统调用与 CPU 根因对照实验](docs/根因分析与AI对照.md)
+
 ## 演示视频
 
 提交前补充链接。

@@ -124,10 +124,20 @@ $(BUILD):
 .PHONY: quality-tools quality-unit
 quality-tools: check $(BUILD)/syscall_bomb $(BUILD)/quality-workload $(BUILD)/quality-reference
 
-quality-unit: $(BUILD)/test-window-merge $(BUILD)/test-latency-hist $(BUILD)/test-cpu-rules
+quality-unit: $(BUILD)/test-window-merge $(BUILD)/test-latency-hist $(BUILD)/test-cpu-rules $(BUILD)/test-runq-sparse $(BUILD)/test-extended-rules
 	./$(BUILD)/test-window-merge
 	./$(BUILD)/test-latency-hist
 	./$(BUILD)/test-cpu-rules
+	./$(BUILD)/test-runq-sparse
+	./$(BUILD)/test-extended-rules
+
+$(BUILD)/test-extended-rules: tests/test-extended-rules.c src/common/extended_rules.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
+
+$(BUILD)/test-runq-sparse: tests/test-runq-sparse.c src/common/runq_sparse.h src/common/cpu_rules.h src/common/osmedic.h src/common/latency_hist.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
 
 $(BUILD)/test-cpu-rules: tests/test-cpu-rules.c src/common/cpu_rules.h
 	@mkdir -p $(BUILD)

@@ -1,0 +1,109 @@
+{
+  "source_url": "https://gitlink.org.cn/IlAAAzZZSM/jyedxtycgcygydwgj",
+  "source_archive_sha256": "7bd0dd1d57dda2dbde58f271637c6c75fc6702accea79b0957ff6c4b59ba2563",
+  "hashes": {
+    "tests/workloads/syscall_workload.c": "3dd9249f55c030e6eeb8a176773d8ca88f6e5761404e0aa9e211a999d96bfa9a",
+    "tests/workloads/cpu_high_usage_workload.sh": "c1e4019857cf652a3b0d9a3a44f061e97952f4609bb06a3ba087faff9ee1aa03",
+    "tests/workloads/cpu_workload.py": "6713be8184752e65a25268fcbb56532acdefc178c4b6927e84a66cebac65438d",
+    "tests/scripts/validation/capture_cpu_truth.py": "fca090aa00cb41639aefc5415bd96c24a43c28f1b175b75a2ecbbe4fc3050256",
+    "tests/scripts/validation/capture_workload_inventory.py": "06b45ef7e3ef5cb0c016be3ab19b70bc46d73a26424c1da85735673a47b8863c",
+    "tests/scripts/validation/check_syscall_truth.py": "3348e2ceb4e1e0df8101f3fe30016c50f126e54040ce3e43f84600dbbc7736f5",
+    "tests/scripts/validation/check_negative_truth.py": "ae3cbc774b872c2416567f3f62c4d48bf14be3459278a7013ac0f43a03575030",
+    "tests/scripts/validation/negative_reference.py": "5b4f5de64c100a57ab5ff4105a5681e0bc641d9152b535e206ffda0212616613",
+    "src/analyzer/scenarios/cpu/config/cpu_rules.conf": "476e1c6bb52fcfeef5722bf1ef274ca8dd9c56e3d31508b7494b954710d997b0",
+    "src/analyzer/scenarios/syscall/config/syscall_rules.conf": "9241adbdd277364d4468d946cb293f83a611a71058cc4c012b05f41f766318ea",
+    "tests/workloads/lock_workload.c": "4785f7384c317bdc7e98c0aa3ec03fad9e8cff095623d96643d02b7d6a6f3e7b"
+  },
+  "cases": {
+    "C-01": {
+      "scene": "cpu",
+      "reference_type": "CPU_HIGH_USAGE",
+      "expected": "CPU_HOG",
+      "positive": true
+    },
+    "C-03": {
+      "scene": "cpu",
+      "reference_type": "CPU_SCHED_LATENCY",
+      "expected": "SCHED_DELAY",
+      "positive": true
+    },
+    "C-06": {
+      "scene": "cpu",
+      "reference_type": "CPU_HIGH_USAGE",
+      "forbidden": [
+        "CPU_HOG",
+        "CPU_THREAD_CONTENTION"
+      ],
+      "positive": false
+    },
+    "S-02": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_FREQUENCY_HOTSPOT",
+      "expected": "SYSCALL_HOTSPOT",
+      "syscall_id": 39,
+      "positive": true
+    },
+    "S-04": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_LATENCY_HOTSPOT",
+      "expected": "SYSCALL_SLOW",
+      "syscall_id": 0,
+      "positive": true
+    },
+    "S-06": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_FREQUENCY_HOTSPOT",
+      "expected": "SYSCALL_HOTSPOT",
+      "syscall_id": 39,
+      "positive": true,
+      "forbidden": [
+        "SYSCALL_SLOW"
+      ]
+    },
+    "S-08": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_FREQUENCY_HOTSPOT",
+      "forbidden": [
+        "SYSCALL_HOTSPOT",
+        "SYSCALL_ERROR_STORM"
+      ],
+      "positive": false
+    },
+    "S-09": {
+      "scene": "syscall",
+      "reference_type": "transient-retry",
+      "forbidden": [
+        "SYSCALL_HOTSPOT",
+        "SYSCALL_SLOW",
+        "SYSCALL_ERROR_STORM"
+      ],
+      "positive": false
+    },
+    "S-03": {
+      "scene": "syscall",
+      "reference_type": "SYSCALL_ERROR_STORM",
+      "expected": "SYSCALL_ERROR_STORM",
+      "syscall_id": 257,
+      "positive": true
+    },
+    "C-05": {
+      "scene": "cpu",
+      "reference_type": "CPU_THREAD_CONTENTION",
+      "expected": "CPU_THREAD_CONTENTION",
+      "positive": true
+    },
+    "C-07": {
+      "scene": "cpu",
+      "reference_type": "CONTEXT_SWITCH_STORM",
+      "unsupported": "尚无上下文切换风暴诊断；未运行其专用测试盘负载"
+    },
+    "C05-N": {
+      "scene": "cpu",
+      "reference_type": "L-02 workload used as CPU contention negative",
+      "forbidden": [
+        "CPU_THREAD_CONTENTION"
+      ],
+      "positive": false
+    }
+  }
+}
