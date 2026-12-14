@@ -38,6 +38,26 @@ nav { display: grid; gap: 5px; }
 .device-context { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .device-context strong { overflow-wrap: anywhere; }
 .device-panel .section-heading { gap: 12px; }
+.device-panel .batch { flex-wrap: wrap; padding: 14px 16px; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.batch h3 { margin: 0 0 4px; font-size: 16px; }
+#batch-count { margin-left: 6px; color: #40584b; font-size: 13px; font-weight: 500; }
+.batch-choices { display: flex; gap: 14px; }
+.batch-choices button { border: 0; padding: 0; font-size: 13px; font-weight: 600; color: #245740; background: transparent; }
+.batch-choices button:hover:not(:disabled) { text-decoration: underline; }
+.batch .capture-actions { gap: 8px; }
+.batch .secondary { color: var(--rust); }
+#batch-result { overflow-wrap: anywhere; }
+.devices-table tr[data-selected] { background: #f0f8f1; }
+.device-pick { display: flex; gap: 11px; align-items: center; min-width: 0; }
+.device-pick input { margin: 0; width: 17px; height: 17px; flex: none; accent-color: #254c3b; cursor: pointer; }
+.device-pick input:disabled { cursor: default; }
+.device-pick span { min-width: 0; }
+@media (max-width: 740px) {
+  .device-panel .batch .capture-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .device-pick { gap: 6px; }
+  .devices-table { font-size: 12px; }
+  .devices-table .line-btn { font-size: 12px; }
+}
 .devices-table { width: 100%; border-collapse: collapse; text-align: left; }
 .devices-table th, .devices-table td { padding: 12px 16px; border-top: 1px solid var(--line); vertical-align: middle; }
 .devices-table th { color: var(--muted); font-weight: 600; background: #f4f7f4; }

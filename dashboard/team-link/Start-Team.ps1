@@ -7,7 +7,24 @@ function Test-PrivateIPv4([string]$ip) {
     $parsed = $null
     return [Net.IPAddress]::TryParse($ip,[ref]$parsed) -and $parsed.ToString() -eq $ip -and $ip -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'
 }
+function Get-TeamPeers([string]$addresses, [string[]]$own) {
+    # Accept comma, full-width comma, semicolon and whitespace. Never widen to a subnet.
+    $values = @($addresses.Trim() -split '[,;\s\uFF0C\uFF1B]+' | Where-Object { $_ } | Sort-Object -Unique)
+    if (!$values.Count) {throw 'Provide at least one teammate IPv4.'}
+    foreach ($value in $values) {
+        if (!(Test-PrivateIPv4 $value) -or $value -in $own) {
+            throw "Invalid teammate IPv4: $value. Use individual private addresses, excluding this PC."
+        }
+    }
+    return $values
+}
 if ($CheckOnly) {
+    $testPeers = @(Get-TeamPeers "10.0.0.2, 10.0.0.3$([char]0xff0c)10.0.0.2" @('10.0.0.1'))
+    if (($testPeers -join ',') -ne '10.0.0.2,10.0.0.3') {throw 'Invalid peer list'}
+    foreach ($invalid in @('', '*', '10.0.0.1', '10.0.0.2,10.0.0.0/24', '10.0.0.2,8.8.8.8')) {
+        try { Get-TeamPeers $invalid @('10.0.0.1') | Out-Null } catch { continue }
+        throw "Unexpected peer accepted: $invalid"
+    }
     if (!(Test-PrivateIPv4 '10.0.0.1') -or (Test-PrivateIPv4 '0.0.0.0') -or (Test-PrivateIPv4 '10.0.0.999')) {throw 'Invalid address validation'}
     Write-Host "SSH $target, repository $repo, state $state, panel $panel, agent $agentPort"
     Write-Output 'Offline checks OK. No network or firewall changes.'
@@ -32,8 +49,8 @@ if ($reuse) {
     if ($info.agent_address -ne "https://${ip}:$agentPort") {throw 'Panel port is busy or LAN IP has changed. Stop the old center first.'}
 }
 if (!$CenterOnly) {
-    $peer = (Read-Host 'Teammate source IPv4 (Windows for NAT, VM for bridged)').Trim()
-    if (!(Test-PrivateIPv4 $peer) -or $peer -in $ips) {throw 'Expected the other laptop private IPv4.'}
+    $sources = Read-Host 'Teammate IPv4 list, comma separated (Windows for NAT, VM for bridged)'
+    [string[]]$peers = @(Get-TeamPeers $sources $ips)
     if ($listeners.LocalPort -contains $agentPort) {throw "Port $agentPort is busy."}
 }
 $certDir = "$state/issued/$ip"
@@ -70,12 +87,14 @@ if ($CenterOnly) {
     & $ssh @sshOpts -tt -o ExitOnForwardFailure=yes -L $panelForward $target $serve
     exit $LASTEXITCODE
 }
-$rule = "OSMedic-Team-$peer-$agentPort"
-Write-Host "Allow $peer to reach $ip port $agentPort during this test. No router port mapping."
+$rule = "OSMedic-Team-Group-$agentPort"
+Write-Host "Allow $($peers.Count) source(s) to reach $ip port ${agentPort}: $($peers -join ', ')"
 if ((Read-Host 'Start test? [Y/N]') -ne 'Y') {return}
-if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) {throw "Existing rule: $rule. Check the previous test."}
+$previous = Get-NetFirewallRule -Name "OSMedic-Team-*-$agentPort" -ErrorAction SilentlyContinue
+if ($previous) {throw "Check existing rules before forwarding: $($previous.Name -join ', ')"}
+$created = $null
 try {
-    New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Inbound -Action Allow -LocalAddress $ip -RemoteAddress $peer -Program $ssh -Protocol TCP -LocalPort $agentPort -Profile Any | Out-Null
+    $created = New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Inbound -Action Allow -LocalAddress $ip -RemoteAddress $peers -Program $ssh -Protocol TCP -LocalPort $agentPort -Profile Any
     Write-Host "After the dashboard starts, visit $panel/#devices"
     Write-Host 'Keep this terminal open. Ctrl+C ends this test.'
     if ($reuse) {
@@ -85,6 +104,6 @@ try {
     }
     if ($LASTEXITCODE -ne 0) {throw 'Center session ended. Check SSH or center logs.'}
 } finally {
-    Remove-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue
+    if ($created) { $created | Remove-NetFirewallRule -ErrorAction SilentlyContinue }
     Write-Host "Stopped forwarding. Check rule $rule if the process was interrupted."
 }

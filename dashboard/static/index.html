@@ -58,6 +58,22 @@
               <label for="enroll-code">接入码</label><input id="enroll-code" readonly>
             </div>
           </form>
+          <section class="capture batch" id="batch" aria-labelledby="batch-title" hidden>
+            <div class="capture-copy">
+              <h3 id="batch-title">批量采集 <span id="batch-count"></span></h3>
+              <div class="batch-choices">
+                <button type="button" id="batch-remote">全选在线远端</button>
+                <button type="button" id="batch-clear">清空选择</button>
+              </div>
+            </div>
+            <div class="capture-actions">
+              <label>场景<select id="batch-scene" aria-label="批量采集场景"></select></label>
+              <label>时长<select id="batch-duration" aria-label="批量采集时长"></select></label>
+              <button type="button" class="primary" id="batch-start" disabled>批量开始</button>
+              <button type="button" class="secondary" id="batch-stop" disabled>批量停止</button>
+            </div>
+          </section>
+          <p class="device-note" id="batch-result" role="status" hidden></p>
           <table class="devices-table" id="device-table" hidden>
             <thead><tr><th scope="col">设备</th><th scope="col">连接状态</th><th scope="col">采集状态</th><th scope="col">最近心跳</th><th scope="col">查看</th></tr></thead>
             <tbody id="device-rows"></tbody>

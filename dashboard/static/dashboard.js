@@ -224,6 +224,11 @@ function initControls() {
   for (const [key, { name }] of entries) {
     capture.add(makeOption(key, name));
   }
+  for (const field of ["scene", "duration"]) {
+    const options = byId("capture-" + field).options;
+    byId("batch-" + field).replaceChildren(...Array.from(options, item => item.cloneNode(true)));
+  }
+  byId("batch-duration").value = "60";
 
   for (const [key, { name, code }] of [["all", { name: "诊断总览", code: "ALL" }], ...entries]) {
     const item = el("button", undefined, "nav-item");
@@ -291,7 +296,91 @@ function routeDevice() {
   render();
 }
 
+// Keep selections by device ID, never by the row index or a display name.
+const picked = new Set();
+let batchPending = false;
+
+function canBatch(device, action) {
+  if (action === "stop") return device.capture_status === "running";
+  return device.online && device.ready && ["idle", "complete", "failed"].includes(device.capture_status);
+}
+
+function updateBatch() {
+  const unavailable = !online || batchPending;
+  const selected = devices.filter(d => picked.has(d.id));
+  byId("batch").hidden = !agentAddress && devices.length < 2;
+  byId("batch-count").textContent = "已选 " + selected.length + " 台";
+  byId("batch-remote").disabled = unavailable || !devices.some(d => d.id !== "local" && d.online);
+  byId("batch-clear").disabled = batchPending || !selected.length;
+  for (const field of ["scene", "duration"]) byId("batch-" + field).disabled = unavailable;
+  for (const action of ["start", "stop"]) {
+    const count = selected.filter(d => canBatch(d, action)).length;
+    const button = byId("batch-" + action);
+    button.disabled = unavailable || count === 0;
+    button.textContent = (action === "start" ? "批量开始" : "批量停止") + (count ? " · " + count : "");
+  }
+  for (const input of byId("device-rows").querySelectorAll("input")) {
+    input.checked = picked.has(input.value);
+    input.disabled = unavailable || (!input.checked && input.dataset.offline === "true");
+    input.closest("tr").toggleAttribute("data-selected", input.checked);
+  }
+}
+
+function changeSelection() {
+  byId("batch-result").hidden = true;
+  updateBatch();
+}
+
+byId("batch-remote").addEventListener("click", () => {
+  picked.clear();
+  for (const d of devices) if (d.id !== "local" && d.online) picked.add(d.id);
+  changeSelection();
+});
+byId("batch-clear").addEventListener("click", () => {
+  picked.clear();
+  changeSelection();
+});
+byId("device-rows").addEventListener("change", event => {
+  const input = event.target;
+  if (input.checked) picked.add(input.value);
+  else picked.delete(input.value);
+  changeSelection();
+});
+
+async function runBatch(action) {
+  if (!online || batchPending) return;
+  const selected = devices.filter(d => picked.has(d.id));
+  const targets = selected.filter(d => canBatch(d, action));
+  if (!targets.length) return;
+  const verb = action === "start" ? "开始" : "停止";
+  const payload = action === "start" ? {
+    scene: byId("batch-scene").value, duration: Number(byId("batch-duration").value),
+  } : {};
+  const result = byId("batch-result");
+  result.hidden = false;
+  result.textContent = "正在向 " + targets.length + " 台设备提交" + verb + "请求…";
+  batchPending = true;
+  updateBatch();
+  try {
+    // A failed request must not cancel the other machines or report them as failed.
+    const responses = await Promise.allSettled(targets.map(d => sendCapture(action, d.id, payload)));
+    const failed = [];
+    responses.forEach((response, i) => {
+      if (response.status === "rejected") failed.push(targets[i].name + "：" + response.reason.message);
+    });
+    const skipped = selected.filter(d => !canBatch(d, action)).map(d => d.name);
+    result.textContent = verb + "请求已受理 " + (targets.length - failed.length) + " 台" +
+      (skipped.length ? " · 状态不符已跳过 " + skipped.join("、") : "") +
+      (failed.length ? " · 未确认 " + failed.join("；") : "") + "。请查看各设备的采集状态。";
+    await refresh();
+  } finally {
+    batchPending = false;
+    updateBatch();
+  }
+}
+
 function renderDevices() {
+  for (const id of picked) if (!devices.some(d => d.id === id)) picked.delete(id);
   byId("show-enroll").hidden = !agentAddress;
   byId("device-note").hidden = Boolean(agentAddress || !devices.length);
   byId("device-table").hidden = !devices.length;
@@ -299,16 +388,26 @@ function renderDevices() {
     ? devices.filter(device => device.online).length + " 台在线 · " + devices.filter(device => !device.online).length + " 台离线"
     : online ? "暂无设备" : "正在连接中心服务…";
   const signature = JSON.stringify(devices);
-  if (deviceListSignature === signature) return;
+  if (deviceListSignature === signature) return updateBatch();
   deviceListSignature = signature;
   const rows = byId("device-rows");
-  const focused = rows.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+  const focused = rows.contains(document.activeElement) ? document.activeElement : null;
   rows.replaceChildren(...devices.map(device => {
     const row = el("tr");
     const name = el("td");
     const details = el("small", device.hostname);
     if (device.kernel) details.append(el("span", " · " + device.kernel, "device-kernel"));
-    name.append(el("strong", device.name), details);
+    const label = el("label", undefined, "device-pick");
+    const check = el("input");
+    check.type = "checkbox";
+    check.value = device.id;
+    check.dataset.offline = String(!device.online && !canBatch(device, "stop"));
+    check.setAttribute("aria-label", "选择 " + device.name);
+    check.hidden = !agentAddress && devices.length < 2;
+    const text = el("span");
+    text.append(el("strong", device.name), details);
+    label.append(check, text);
+    name.append(label);
     const capture = device.queued ? "等待设备接收"
       : !device.ready && device.online ? device.problem || "未就绪"
       : statuses[device.capture_status];
@@ -322,7 +421,10 @@ function renderDevices() {
       action);
     return row;
   }));
-  if (focused) Array.from(rows.querySelectorAll("a")).find(link => link.getAttribute("href") === focused)?.focus({ preventScroll: true });
+  updateBatch();
+  if (focused) Array.from(rows.querySelectorAll("a,input")).find(item =>
+    focused.tagName === item.tagName && (item.href || item.value) === (focused.href || focused.value)
+  )?.focus({ preventScroll: true });
 }
 
 function render() {
@@ -1141,6 +1243,15 @@ async function refresh() {
   render();
 }
 
+async function sendCapture(path, device, payload, contentType = "application/json") {
+  const response = await fetch(apiPath(path, device), {
+    method: "POST", headers: { "Content-Type": contentType },
+    body: contentType === "application/json" ? JSON.stringify(payload) : payload,
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "请求失败");
+}
+
 async function act(path, payload, contentType = "application/json") {
   if (submitting || !activeDevice) return;
   const device = activeDevice;
@@ -1149,12 +1260,7 @@ async function act(path, payload, contentType = "application/json") {
   actionError = "";
   render();
   try {
-    const response = await fetch(apiPath(path, device), {
-      method: "POST", headers: { "Content-Type": contentType },
-      body: contentType === "application/json" ? JSON.stringify(payload) : payload,
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
+    await sendCapture(path, device, payload, contentType);
   } catch (error) {
     if (route === routeRevision) actionError = error.message || "请求失败";
   } finally {
@@ -1167,6 +1273,8 @@ async function act(path, payload, contentType = "application/json") {
 
 initControls();
 initCharts();
+byId("batch-start").addEventListener("click", () => runBatch("start"));
+byId("batch-stop").addEventListener("click", () => runBatch("stop"));
 byId("start").addEventListener("click", () => {
   const scene = byId("capture-scene").value;
   const duration = Number(byId("capture-duration").value);
