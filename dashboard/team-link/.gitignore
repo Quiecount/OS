@@ -1,0 +1,8 @@
+team.local.json
+*.crt
+*.key
+*.pem
+*.zip
+*.rpm
+*.part
+*.sha256
