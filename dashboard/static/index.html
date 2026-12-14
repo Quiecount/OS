@@ -35,6 +35,13 @@
         </div>
       </header>
       <p class="error" id="error" role="alert" hidden></p>
+      <section class="live-monitor" id="live-monitor" hidden aria-label="实时检测">
+        <div>
+          <strong id="live-title" role="status"></strong>
+          <p id="live-detail"></p>
+        </div>
+        <button type="button" class="line-btn" id="live-alerts">查看告警</button>
+      </section>
 
       <div id="view-devices">
         <section class="panel device-panel" aria-labelledby="devices-heading">

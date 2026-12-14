@@ -55,6 +55,7 @@ const ruleLabels = {
   latency_avg_ms: "平均延迟阈值（ms）",
 };
 const fields = {
+  duration_over_80_percent_s: "持续超过 80%", pid: "进程号",
   samples: "采样数", p99_ns: "P99", queue_p99_ns: "排队 P99", mean_ns: "平均时延",
   over_threshold_samples: "超阈值样本", threshold_ns: "阈值", top_pid: "主要进程 PID",
   rate_per_sec: "调用频率", faults_per_sec: "每秒缺页", fault_rate_per_sec: "每秒缺页",
@@ -379,6 +380,44 @@ async function runBatch(action) {
   }
 }
 
+function liveMessage(info, status, queued) {
+  if (queued) return "等待设备接收任务";
+  if (status === "analyzing") return "正在复核完整采集记录";
+  if (info.alerts) return "实时告警 " + info.alerts + " 条 · " + (types[info.type] || info.type);
+  if (info.failed.length) return "部分规则检测失败，正在重试";
+  return Object.keys(info.checked).length ? "检测中 · 当前窗口尚未触发告警" : "检测中 · 等待可分析的数据";
+}
+
+function emptyAlerts() {
+  if (!state.detection) return "本次会话暂无告警。";
+  return liveMessage(state.detection, state.status, devices.find(d => d.id === activeDevice)?.queued);
+}
+
+function renderLive(device) {
+  const info = state.detection;
+  const panel = byId("live-monitor");
+  panel.hidden = !info || view === "devices";
+  if (panel.hidden) return;
+  const latest = state.incidents[0];
+  panel.toggleAttribute("data-attention", Boolean(latest || info.failed.length));
+  const title = liveMessage(info, state.status, device?.queued);
+  if (byId("live-title").textContent !== title) byId("live-title").textContent = title;
+  const details = [];
+  if (latest) {
+    const { row, detected_at } = latest;
+    if (detected_at) details.push(clock(detected_at) + " 检出");
+    details.push(sceneInfo[row.scene]?.name, row.comm, row.pid != null ? "PID " + row.pid : "", metricSummary(row));
+  } else {
+    const last = Object.values(info.checked).sort().pop();
+    if (last) details.push("最近检测 " + clock(last));
+  }
+  if (info.failed.length) details.push("检测失败，待重试：" + info.failed.map(k => sceneInfo[k].name).join("、"));
+  if (!device?.online || !online) details.push("连接中断，结果可能已过期");
+  details.push("近 " + info.seconds + " 秒滚动检测，结束后以完整报告为准");
+  byId("live-detail").textContent = details.filter(Boolean).join(" · ");
+  byId("live-alerts").hidden = !latest || view === "alerts";
+}
+
 function renderDevices() {
   for (const id of picked) if (!devices.some(d => d.id === id)) picked.delete(id);
   byId("show-enroll").hidden = !agentAddress;
@@ -416,8 +455,15 @@ function renderDevices() {
     link.href = "#device/" + device.id;
     link.setAttribute("aria-label", "查看 " + device.name + " 的诊断");
     action.append(link);
+    const status = el("td", capture);
+    if (device.detection && !device.queued) {
+      status.append(el("small", liveMessage(device.detection, device.capture_status, false),
+        device.detection.alerts || device.detection.failed.length ? "live-hit" : ""));
+    } else if (device.capture_status === "complete" && device.alerts) {
+      status.append(el("small", "最终报告 · " + device.alerts + " 条告警", "live-hit"));
+    }
     row.append(name, el("td", device.online ? "在线" : "离线", device.online ? "device-online" : "device-offline"),
-      el("td", capture), el("td", device.last_seen ? new Date(device.last_seen).toLocaleString("zh-CN") : "—", "device-heartbeat"),
+      status, el("td", device.last_seen ? new Date(device.last_seen).toLocaleString("zh-CN") : "—", "device-heartbeat"),
       action);
     return row;
   }));
@@ -470,6 +516,7 @@ function render() {
     || (deviceOnline && !device.ready ? device.problem : "");
   byId("error").textContent = error || "";
   byId("error").hidden = !error;
+  renderLive(device);
   if (view === "devices") {
     renderDevices();
     return;
@@ -490,12 +537,17 @@ function render() {
     card.dataset.incomplete = String(Boolean(data?.incomplete));
     card.querySelector(".card-value").textContent = data?.events ? number.format(data.events) : "—";
     const label = card.querySelector(".card-label");
-    label.textContent = data?.events ? (data.incomplete ? "采集不完整" : number.format(data.alerts) + " 条告警") : "等待记录";
+    const detection = state.detection;
+    const waiting = detection && !detection.checked[key] && !data?.alerts;
+    label.textContent = detection?.failed.includes(key) ? "检测失败 · 重试中"
+      : !data?.events ? "等待记录" : waiting ? "检测中"
+      : (data.incomplete ? "采集不完整 · " : "") + number.format(data.alerts) + " 条告警";
     label.classList.toggle("has-alert", Boolean(data?.incomplete || data?.alerts));
     totalAlerts += data?.alerts || 0;
   }
   byId("scene-cards").dataset.single = String(scope !== "all");
-  byId("total").textContent = number.format(state.events) + " 条事件 · " + number.format(totalAlerts) + " 条告警";
+  byId("total").textContent = number.format(state.events) + " 条事件 · " +
+    (state.detection && !totalAlerts ? "检测中" : number.format(totalAlerts) + " 条告警");
   const captureStatus = state.mode === "replay" ? "历史回放已载入"
     : device?.queued ? "等待设备接收采集任务" : statuses[state.status];
   const statusText = submitting ? "正在处理" : captureStatus;
@@ -810,7 +862,7 @@ function renderDistribution() {
     item.addEventListener("click", () => { selectedId = id; render(); });
     return item;
   }));
-  if (!latest.length) list.append(el("p", "本次会话暂无告警。", "event-empty"));
+  if (!latest.length) list.append(el("p", emptyAlerts(), "event-empty"));
 }
 
 /* ── 分析视图（自 web 观测台并入）：告警总表 / 根因分析 / 诊断报告 ── */
@@ -845,9 +897,12 @@ function sortedIncidents() {
 
 function metricSummary(row) {
   return Object.entries(row.key_metrics || {})
-    .filter(([, value]) => value === null || typeof value !== "object")
+    .filter(([key, value]) => !(key === "pid" && row.pid != null) && value != null && typeof value !== "object")
     .slice(0, 3)
-    .map(([key, value]) => (fields[key] || key) + " " + asText(value))
+    .map(([key, value]) => {
+      const unit = key === "cpu_percent" ? "%" : key === "duration_over_80_percent_s" ? " 秒" : "";
+      return (fields[key] || key) + " " + asText(value) + unit;
+    })
     .join(" · ");
 }
 
@@ -886,7 +941,7 @@ function renderAlerts() {
   table.replaceChildren(head, body);
   if (!rows.length) {
     const tr = el("tr");
-    const td = el("td", "本次会话暂无告警。", "event-empty");
+    const td = el("td", emptyAlerts(), "event-empty");
     td.colSpan = 7;
     tr.append(td);
     body.append(tr);
@@ -910,7 +965,7 @@ function renderPicker(listId, countId, selected, onPick) {
     item.addEventListener("click", () => onPick(id));
     return item;
   }));
-  if (!incidents.length) list.append(el("p", "本次会话暂无告警。", "event-empty"));
+  if (!incidents.length) list.append(el("p", emptyAlerts(), "event-empty"));
   return incidents.find(item => item.id === selected);
 }
 
@@ -1111,24 +1166,22 @@ function renderIncidents(totalAlerts) {
   byId("event-count").textContent = entries.length < totalAlerts ? "显示最近 " + entries.length + " 条" : entries.length + " 条";
   const selected = entries.find(({ id }) => id === selectedId) || entries[0];
   selectedId = selected?.id;
-  const signature = JSON.stringify([state.session, scope, selectedId, state.status, entries.map(({ id }) => id)]);
+  const signature = JSON.stringify([state.session, scope, selectedId, state.status, state.detection, entries.map(({ id }) => id)]);
   if (signature !== incidentSignature) {
     const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     const scroll = list.scrollTop;
-    list.replaceChildren(...entries.map(({ id, row }) => {
+    list.replaceChildren(...entries.map(({ id, row, detected_at }) => {
       const item = el("button", undefined, "incident");
       item.type = "button";
       item.dataset.id = id;
       item.setAttribute("aria-pressed", String(id === selectedId));
       item.append(el("strong", types[row.type] || row.type), el("small", sceneInfo[row.scene].name + " · " + (row.comm || "—") + " / PID " + (row.pid ?? "—")),
-        el("time", row.window?.end ? clock(row.window.end) : "—"));
+        el("time", detected_at ? clock(detected_at) + " 检出" : row.window?.end ? clock(row.window.end) : "—"));
       item.addEventListener("click", () => { selectedId = id; renderIncidents(totalAlerts); });
       return item;
     }));
     if (!entries.length) {
-      const hint = isActive() ? (activeDevice === "local"
-        ? "本机 I/O 和内存告警随观测窗口更新，结束后汇总完整报告。"
-        : "采集指标实时更新，结束后生成诊断报告。") : "当前范围内没有告警。";
+      const hint = state.detection && !state.incidents.length ? emptyAlerts() : "当前范围内没有告警。";
       list.append(el("p", hint, "event-empty"));
     }
     list.scrollTop = scroll;
@@ -1273,6 +1326,7 @@ async function act(path, payload, contentType = "application/json") {
 
 initControls();
 initCharts();
+byId("live-alerts").addEventListener("click", () => selectView("alerts"));
 byId("batch-start").addEventListener("click", () => runBatch("start"));
 byId("batch-stop").addEventListener("click", () => runBatch("stop"));
 byId("start").addEventListener("click", () => {

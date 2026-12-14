@@ -8,7 +8,7 @@ import json
 import os
 import secrets
 from threading import Lock, Thread
-from time import time
+from time import monotonic, time
 
 from .capture import Dashboard, LOADERS, MAX_RECORD, Session, parse_row, stream_scene
 
@@ -66,6 +66,7 @@ class RemoteDashboard(Dashboard):
                     setattr(session, field, state[field])
                 for scene, values in session.saved_scenes.items():
                     session.counts[scene] = values["events"]
+                    session.alert_counts[scene] = values.get("alerts", 0)
                 for name, path in (("diagnosis", session.diagnosis_path), ("independent", session.independent_path)):
                     if path.is_file():
                         setattr(session, name + "_status", "complete")
@@ -121,8 +122,15 @@ class RemoteDashboard(Dashboard):
         with self.lock:
             self.expire(time())
             session = self.session
+            detection = None
+            alerts = 0
+            if session:
+                with session.lock:
+                    detection = session.detection()
+                    alerts = sum(session.alert_counts.values())
             return {
                 "online": self.online(time()), "ready": self.ready, "problem": self.problem,
+                "detection": detection, "alerts": alerts,
                 "last_seen": datetime.fromtimestamp(self.last_seen, timezone.utc).isoformat() if self.last_seen else None,
                 "capture_status": session.status if session else "idle",
                 "queued": bool(self.job and not self.job["delivered"]),
@@ -213,14 +221,20 @@ class RemoteDashboard(Dashboard):
                     output.write(payload)
                     for stream in positions:
                         stream.flush()
+                    ends = {key: stream.tell() for key, stream in targets.items()}
                 except OSError:
                     for stream, position in positions.items():
                         stream.truncate(position)
                     raise
+            tick = int(monotonic())
             with session.lock:
-                for rows in records.values():
+                for key, rows in records.items():
                     for _, row in rows:
                         session.add(row)
+                    session.mark_received(key, tick, ends[key])
+            if received == 0:
+                scenes = list(LOADERS) if session.scene == "all" else [session.scene]
+                Thread(target=self.live_reports, args=(session, scenes), daemon=True).start()
             return received + len(payload)
 
     def finish_job(self, identifier, offset, problems, read_errors):
@@ -242,6 +256,7 @@ class RemoteDashboard(Dashboard):
 
     def complete(self, reason=None):
         session = self.session
+        session.live_done.set()
         scenes = list(LOADERS) if session.scene == "all" else [session.scene]
         with session.lock:
             session.status = "analyzing"
@@ -329,6 +344,10 @@ class Devices:
         local = self.local.session
         items = [{"id": "local", "name": "中心虚拟机", "hostname": "本地采集", "kernel": "", "online": True,
                   "ready": True, "last_seen": None, "capture_status": local.status if local else "idle"}]
+        if local:
+            with local.lock:
+                items[0]["detection"] = local.detection()
+                items[0]["alerts"] = sum(local.alert_counts.values())
         with self.lock:
             records = list(self.records.items())
         for identifier, record in records:

@@ -65,6 +65,16 @@ nav { display: grid; gap: 5px; }
 .devices-table td strong, .devices-table td small { display: block; }
 .devices-table small, .device-note { color: var(--muted); }
 .device-online { color: #225e46; }
+.live-monitor {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: #e7f1eb; color: #21543e; border-left: 4px solid #52836a;
+  padding: 12px 16px; margin-bottom: 14px; border-radius: 6px; overflow-wrap: anywhere;
+}
+.live-monitor[data-attention] { background: #fff0df; color: #863715; border-color: #ca612b; }
+.live-monitor div { flex: 1 1 280px; min-width: 0; }
+.live-monitor p { font-size: 13px; margin-top: 3px; }
+.live-monitor .line-btn { color: inherit; border-color: currentColor; }
+.devices-table .live-hit { color: var(--rust); font-weight: 700; overflow-wrap: anywhere; }
 .device-offline, .enroll-error { color: var(--rust); }
 .device-heartbeat { font-variant-numeric: tabular-nums; }
 .device-note { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }

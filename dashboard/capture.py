@@ -11,7 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
-from threading import Event, Lock, Thread
+from threading import BoundedSemaphore, Event, Lock, Thread
 import time
 
 from report.independent_analysis import build_independent_report
@@ -43,9 +43,10 @@ HEALTH_FIELDS = ("tracking_failures", "ringbuf_dropped", "aggregation_dropped",
 MAX_RECORD = 256 * 1024
 GRAPH_WINDOWS = 40
 VISIBLE_ALERTS = 60
-LIVE_INTERVAL = 5
+LIVE_INTERVAL = 2
 LIVE_SECONDS = 30
 LIVE_BYTES = 64 * 1024 * 1024
+LIVE_WORKERS = BoundedSemaphore(2)
 MAX_FOLLOWUPS = 24
 
 
@@ -102,9 +103,11 @@ def incident(scene, anomaly, index, report, mode):
            "comm": anomaly.get("comm", process.get("comm", ""))}
     if mode == "live":
         row.setdefault("window", report.get("window", {}))
-    if scene in FOLLOWUP_SCENES and mode == "live":
+    if mode == "live" and (scene in FOLLOWUP_SCENES or report["source"] == "live"):
         # A rolling report and the final report must address the same process/device.
         identity = [scene, row.get("type"), objects]
+        if scene not in FOLLOWUP_SCENES:
+            identity.append(row.get("pid"))
         if row.get("type") == "OOM_KILL":
             identity.append(row.get("key_metrics", {}).get("oom_ts_ns", row.get("evidence_chain")))
         index = sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:20]
@@ -148,7 +151,10 @@ class Session:
         self.independent_status = "idle"
         self.independent_revision = 0
         self.saved_scenes = None
-        self.positions = {scene: deque([(0, 0)], maxlen=LIVE_SECONDS + 8) for scene in FOLLOWUP_SCENES}
+        self.positions = {scene: deque([(0, 0)], maxlen=LIVE_SECONDS + 8) for scene in LOADERS}
+        self.live_done = Event()
+        self.live_checked = {}
+        self.live_failed = set()
         self.followups = {}
         self.followup_running = None
         self.followup_revision = 0
@@ -262,6 +268,22 @@ class Session:
         if len(series) > GRAPH_WINDOWS:
             del series[min(series)]
 
+    def mark_received(self, scene, tick, end):
+        # Only committed, complete JSONL records can be passed to the rolling detector.
+        positions = self.positions[scene]
+        if positions[-1][0] == tick:
+            positions[-1] = (tick, end)
+        else:
+            positions.append((tick, end))
+
+    def detection(self):
+        # Called under the session lock. The registry only needs this compact summary.
+        if self.mode != "live" or self.status not in {"running", "stopping", "analyzing"}:
+            return None
+        return {"alerts": sum(self.alert_counts.values()), "seconds": LIVE_SECONDS,
+                "checked": dict(self.live_checked), "failed": sorted(self.live_failed),
+                "type": self.incidents[0]["row"]["type"] if self.incidents else None}
+
     def snapshot(self):
         with self.lock:
             scenes = {}
@@ -279,6 +301,7 @@ class Session:
                 "status": self.status, "mode": self.mode, "scene": self.scene, "archive": self.archive,
                 "started_at": self.started_at, "finished_at": self.finished_at, "error": self.error,
                 "events": sum(self.counts.values()), "read_errors": self.read_errors,
+                "detection": self.detection(),
                 "baseline_active": self.baseline is not None, "session": self.folder.name,
                 "download_ready": self.status in {"complete", "failed"} and self.events_path.is_file(),
                 "report_ready": self.status in {"complete", "failed"} and self.report_path.is_file(),
@@ -461,12 +484,11 @@ class Dashboard:
                             if now != last_position:
                                 stream.flush()
                                 last_position = now
-                                if scene in FOLLOWUP_SCENES:
-                                    point = (now, stream.tell())
+                                point = (now, stream.tell())
                             with session.lock:
                                 session.add(row)
                                 if point:
-                                    session.positions[scene].append(point)
+                                    session.mark_received(scene, *point)
                         code = child.wait()
                     finally:
                         done.set()
@@ -477,18 +499,26 @@ class Dashboard:
                 session.problems[scene] = str(error)
                 session.incomplete.add(scene)
 
-    def live_reports(self, session, scenes, done):
-        while not done.wait(LIVE_INTERVAL):
-            reports = {}
+    def live_reports(self, session, scenes):
+        # Reuse the final rules without running an LLM. Never hold the session lock during I/O.
+        reports, processed = {}, {}
+        while not session.live_done.wait(LIVE_INTERVAL):
+            failed = set()
+            now = time.monotonic()
             for scene in scenes:
+                if session.live_done.is_set():
+                    return
                 with session.lock:
                     positions = list(session.positions[scene])
-                latest, end = positions[-1]
-                if not end or time.monotonic() - latest > LIVE_INTERVAL * 2:
+                end = positions[-1][1]
+                offset = next((pos for tick, pos in reversed(positions) if tick <= now - LIVE_SECONDS), 0)
+                if not end or end == offset:
+                    reports.pop(scene, None)
+                    processed.pop(scene, None)
                     continue
-                offset = next((pos for tick, pos in reversed(positions[:-1])
-                               if tick <= latest - LIVE_SECONDS), positions[0][1])
                 start = max(offset, end - LIVE_BYTES)
+                if processed.get(scene) == (start, end):
+                    continue
                 snapshot = session.folder / (scene + ".live.tmp")
                 try:
                     with session.scene_path(scene).open("rb") as source, snapshot.open("wb") as target:
@@ -502,35 +532,42 @@ class Dashboard:
                                 break
                             target.write(block)
                             remaining -= len(block)
-                    reports[scene] = engine_report(snapshot, session.baseline, 10)
+                    with LIVE_WORKERS:
+                        if session.live_done.is_set():
+                            return
+                        report = engine_report(snapshot, session.baseline, 10)
+                    reports[scene] = ({**report, "source": "live"}, timestamp())
+                    processed[scene] = (start, end)
                 except (OSError, ValueError, subprocess.SubprocessError):
-                    continue
+                    failed.add(scene)
                 finally:
                     snapshot.unlink(missing_ok=True)
             with session.lock:
-                if done.is_set():
+                if session.live_done.is_set() or session.status not in {"running", "stopping"}:
                     return
-                session.incidents = [
-                    {**incident(scene, row, index, report, "live"), "source": "live"}
-                    for scene, report in reports.items()
-                    for index, row in enumerate(report["anomalies"][-VISIBLE_ALERTS:])
-                ]
-                session.alert_counts = Counter({scene: len(report["anomalies"]) for scene, report in reports.items()})
+                previous = {item["id"]: item["detected_at"] for item in session.incidents}
+                incidents = []
+                for scene, (report, checked) in reports.items():
+                    for index, row in enumerate(report["anomalies"][-VISIBLE_ALERTS:]):
+                        item = incident(scene, row, index, report, "live")
+                        item["detected_at"] = previous.get(item["id"], checked)
+                        incidents.append(item)
+                session.incidents = sorted(incidents, key=lambda item: item["detected_at"], reverse=True)
+                session.alert_counts = Counter({key: len(r["anomalies"]) for key, (r, _) in reports.items()})
+                session.live_checked = {key: stamp for key, (_, stamp) in reports.items()}
+                session.live_failed = failed
 
     def capture(self, session, scenes, duration):
         workers = [Thread(target=self.collect, args=(session, scene, duration), daemon=True) for scene in scenes]
-        live_done = Event()
-        live_scenes = [scene for scene in scenes if scene in FOLLOWUP_SCENES]
-        if live_scenes:
-            Thread(target=self.live_reports, args=(session, live_scenes, live_done), daemon=True).start()
+        Thread(target=self.live_reports, args=(session, scenes), daemon=True).start()
         for worker in workers:
             worker.start()
         for worker in workers:
             worker.join()
-        live_done.set()
         self.finish(session, scenes, merge=True)
 
     def finish(self, session, scenes, merge=False):
+        session.live_done.set()
         with session.lock:
             session.status = "analyzing"
         try:
