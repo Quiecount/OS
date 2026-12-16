@@ -814,6 +814,6 @@ const assistantView = (() => {
       controls();
     });
   }
-  init();
+  if (document.body.dataset.viewer !== "true") init();
   return {update};
 })();

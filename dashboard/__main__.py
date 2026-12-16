@@ -252,7 +252,7 @@ class AgentHandler(Handler):
     def do_POST(self):
         url = urlsplit(self.path)
         path = url.path
-        if self.headers.get("Origin") or path not in {"/agent/enroll", "/agent/poll", "/agent/batch", "/agent/finish"}:
+        if self.headers.get("Origin") or path not in {"/agent/enroll", "/agent/poll", "/agent/batch", "/agent/finish", "/agent/view"}:
             self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
             return
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -265,7 +265,16 @@ class AgentHandler(Handler):
                 self.json(HTTPStatus.OK, {"device": identifier})
                 return
             query = parse_qs(url.query)
-            device = self.server.devices.authenticate(self.headers.get("X-Device", ""), token)
+            identifier = self.headers.get("X-Device", "")
+            device = self.server.devices.authenticate(identifier, token)
+            if path == "/agent/view":
+                body = self.read_json(512)
+                if url.query or set(body) - {"session"}:
+                    raise ValueError("只允许选择本机采集记录")
+                view = device.read_view(body.get("session"))
+                view["name"] = self.server.devices.records[identifier]["name"]
+                self.json(HTTPStatus.OK, view)
+                return
             if path == "/agent/batch":
                 identifier = query.get("session", [""])[0]
                 offset = int(query.get("offset", ["-1"])[0])

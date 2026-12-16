@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 import secrets
 from threading import Lock, Thread
 from time import monotonic, time
@@ -50,6 +51,7 @@ class RemoteDashboard(Dashboard):
         self.ready = False
         self.problem = ""
         self.job = None
+        self.view_index = {}
         self.restore()
 
     def restore(self):
@@ -117,6 +119,68 @@ class RemoteDashboard(Dashboard):
 
     def online(self, now):
         return now - self.last_seen < ONLINE_FOR
+
+    def read_view(self, requested=None):
+        """只读本设备的实机采集，排除中心导入的回放和其他设备的数据。"""
+        if requested is not None and (not isinstance(requested, str)
+                                      or not re.fullmatch(r"session-[a-zA-Z0-9_]{1,40}", requested)):
+            raise ValueError("无效会话")
+        with self.lock:
+            current = self.session
+            online = self.online(time())
+            ready = self.ready
+            queued = bool(self.job and not self.job["delivered"])
+            index = self.view_index
+        if current and (current.mode != "live" or current.folder.is_symlink()):
+            current = None
+        sessions = []
+        selected = None
+        archived = {}
+        for saved in self.output.glob("session-*/state.json"):
+            folder = saved.parent
+            if folder.is_symlink() or saved.is_symlink():
+                continue
+            try:
+                stamp = saved.stat().st_mtime_ns
+                if folder.name in index and index[folder.name][0] == stamp:
+                    archived[folder.name] = index[folder.name]
+                    sessions.append(index[folder.name][1])
+                    continue
+                data = json.loads(saved.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            if data.get("mode") == "live" and data.get("session") == folder.name:
+                item = {"session": folder.name, "started_at": data.get("started_at"),
+                        "events": data.get("events", 0)}
+                archived[folder.name] = (stamp, item)
+                sessions.append(item)
+        with self.lock:
+            self.view_index = archived
+        sessions.sort(key=lambda item: item["started_at"] or "", reverse=True)
+        if current and (requested is None or requested == current.folder.name):
+            selected = current.folder, current.snapshot()
+        elif requested is not None or sessions:
+            name = requested or sessions[0]["session"]
+            if name not in archived:
+                raise ValueError("无效会话")
+            folder = self.output / name
+            data = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+            if data.get("mode") != "live" or data.get("session") != name:
+                raise ValueError("无效会话")
+            selected = folder, data
+        state = {"status": "idle", "events": 0, "scenes": {}, "incidents": []}
+        analysis = None
+        if selected:
+            folder, state = selected
+            path = folder / "independent-analysis.json"
+            if (path.is_file() and not path.is_symlink()
+                    and state.get("independent_status") not in ("running", "failed")):
+                report = json.loads(path.read_text(encoding="utf-8"))
+                if report.get("session") == state["session"]:
+                    analysis = report
+                    state["independent_status"] = "complete"
+        return {"online": online, "ready": ready, "queued": queued,
+                "state": state, "sessions": sessions, "analysis": analysis}
 
     def summary(self):
         with self.lock:

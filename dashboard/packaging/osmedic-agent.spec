@@ -1,6 +1,6 @@
 Name:           osmedic-agent
 Version:        0.1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        OSMedic collector for openEuler virtual machines
 License:        LicenseRef-OSMedic
 Source0:        %{name}-%{version}.tar.gz
@@ -24,6 +24,8 @@ install -d "$agent"/{build,dashboard,report}
 install -m 0755 build/{syscall_hotspot,cpu_hog,io_latency,mem_pressure,lock_contention,net_latency} "$agent/build/"
 install -m 0644 build/{io_latency,mem_pressure,lock_contention,net_latency}.bpf.o "$agent/build/"
 install -m 0644 dashboard/*.py "$agent/dashboard/"
+install -d "$agent/dashboard/static"
+install -m 0644 dashboard/static/* "$agent/dashboard/static/"
 install -m 0644 report/*.py "$agent/report/"
 install -D -m 0755 dashboard/packaging/osmedic-agent %{buildroot}%{_bindir}/osmedic-agent
 install -D -m 0644 dashboard/packaging/osmedic-agent.service %{buildroot}%{_unitdir}/osmedic-agent.service

@@ -64,6 +64,16 @@ const fields = {
   request_count: "请求数", op: "操作类型", latency_avg_ns: "平均延迟", latency_ns_total: "累计延迟", sustained_windows: "连续窗口数",
 };
 const byId = (id) => document.getElementById(id);
+const readOnly = document.body.dataset.viewer === "true";
+let viewerAnalysis = null;
+let viewerError = "";
+if (readOnly) {
+  const key = new URLSearchParams(location.hash.slice(1)).get("view");
+  if (key) sessionStorage.setItem("viewKey", key);
+  history.replaceState(null, "", location.pathname);
+  byId("viewer-toolbar").hidden = false;
+  document.title = "本机诊断 · OSMedic";
+}
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const emptyState = () => ({ status: "idle", scenes: {}, incidents: [], events: 0 });
@@ -273,12 +283,12 @@ function apiPath(path, device = activeDevice) {
 
 function routeDevice() {
   const route = location.hash.match(/^#device\/(local|[a-f0-9]{32})(?:\/(assistant|compare|ai-root))?$/);
-  const next = route?.[1] || null;
+  const next = readOnly ? "self" : route?.[1] || null;
   activeDevice = next;
   statusRequest++;
   routeRevision++;
   state = emptyState();
-  view = next ? (route[2] || "overview") : "devices";
+  view = readOnly ? "overview" : next ? (route[2] || "overview") : "devices";
   scope = "all";
   reportTab = "rule";
   online = false;
@@ -484,7 +494,7 @@ function render() {
   for (const key of ["devices", "overview", "alerts", "rootcause", "report", "ai-root", "assistant", "compare"]) {
     byId("view-" + key).hidden = view !== key;
   }
-  assistantView.update(view, activeDevice, state);
+  if (!readOnly) assistantView.update(view, activeDevice, state);
   byId("diagnostic-nav").hidden = view === "devices";
   byId("device-context").hidden = view === "devices";
   if (view === "devices") byId("device-nav").setAttribute("aria-current", "page");
@@ -512,7 +522,7 @@ function render() {
   byId("current-device").textContent = device?.name || "设备诊断";
   byId("connection").dataset.error = String(!deviceOnline);
   byId("connection-text").textContent = !online ? "中心连接中断" : deviceOnline ? "设备在线" : "设备离线";
-  const error = actionError || state.error || (connectionFailed ? "无法连接中心服务，设备状态可能已过期。" : "")
+  const error = viewerError || actionError || state.error || (connectionFailed ? "无法连接中心服务，设备状态可能已过期。" : "")
     || (deviceOnline && !device.ready ? device.problem : "");
   byId("error").textContent = error || "";
   byId("error").hidden = !error;
@@ -557,7 +567,7 @@ function render() {
   const baseline = state.mode === "live" && state.baseline_active ? " · 使用已保存基线" : "";
   const issues = state.read_errors ? " · " + state.read_errors + " 行解析失败" : "";
   byId("session-note").textContent = state.started_at ? context + " · " + scopeLabel + baseline + issues
-    : "选择场景与时长，或导入已有采集记录";
+    : readOnly ? "等待主机对本机发起采集" : "选择场景与时长，或导入已有采集记录";
   const diagnosing = state.diagnosis_status === "running" || state.independent_status === "running";
   byId("start").disabled = !deviceOnline || !device.ready || submitting || isActive() || diagnosing || Boolean(state.followup_running);
   byId("stop").disabled = !online || submitting || state.status !== "running";
@@ -606,15 +616,23 @@ function renderDiagnosis() {
     complete: "正在读取分析结果…",
     failed: "无法生成独立分析，可以重试。",
   };
+  if (readOnly) {
+    messages.idle = "主机尚未为这次采集生成 AI 分析。";
+    messages.failed = "主机未能完成这次 AI 分析。";
+  }
   byId("diagnosis-status").textContent = messages[status];
   if (status === "complete") loadDiagnosis(signature);
 }
 
 async function loadDiagnosis(signature) {
   try {
-    const response = await fetch(apiPath("independent-analysis"));
-    if (!response.ok) throw new Error();
-    const report = await response.json();
+    let report = viewerAnalysis;
+    if (!readOnly) {
+      const response = await fetch(apiPath("independent-analysis"));
+      if (!response.ok) throw new Error();
+      report = await response.json();
+    }
+    if (!report) throw new Error();
     if (diagnosisSignature !== signature || state.session !== report.session) return;
     const status = byId("diagnosis-status");
     if (report.status !== "complete") {
@@ -1103,8 +1121,10 @@ function renderSceneExtras() {
   } else {
     compareBox.hidden = true;
   }
-  renderRulesPanel(scope);
-  renderHistoryPanel(scope);
+  if (!readOnly) {
+    renderRulesPanel(scope);
+    renderHistoryPanel(scope);
+  }
 }
 
 function renderRulesPanel(scene) {
@@ -1263,8 +1283,50 @@ function renderDetail(incident) {
   target.append(raw);
 }
 
+async function syncViewer(request) {
+  const select = byId("viewer-session");
+  const query = select.value ? "?session=" + encodeURIComponent(select.value) : "";
+  try {
+    const response = await fetch("/api/self" + query, {
+      headers: { "X-View-Key": sessionStorage.getItem("viewKey") || "" },
+    });
+    const data = await response.json();
+    if (request !== statusRequest) return;
+    if (!response.ok) throw new Error(data.error);
+    const options = data.sessions.map(item => item.session).join("|");
+    if (select.dataset.options !== options) {
+      const previous = select.value;
+      select.replaceChildren(new Option("最新采集（自动跟随）", ""));
+      for (const item of data.sessions) {
+        const date = new Date(item.started_at).toLocaleString("zh-CN");
+        select.add(new Option(date + " · " + number.format(item.events) + " 条事件", item.session));
+      }
+      select.value = previous;
+      select.dataset.options = options;
+    }
+    if (state.session !== data.state.session) {
+      selectedId = rcSelected = rpSelected = undefined;
+      diagnosisSignature = incidentSignature = detailSignature = undefined;
+    }
+    devices = [{id: "self", name: data.name, online: data.online, ready: data.ready, queued: !select.value && data.queued}];
+    state = data.state;
+    viewerAnalysis = data.analysis;
+    online = true;
+    viewerError = "";
+    const note = select.value ? "正在查看历史记录" : statuses[state.status] || "等待主机采集";
+    byId("sync-note").textContent = note + " · 最近同步 " + clock(Date.now());
+  } catch (error) {
+    if (request !== statusRequest) return;
+    online = false;
+    viewerError = error.message || "无法同步主机采集结果";
+    byId("sync-note").textContent = "同步暂停，正在重试。页面保留上次收到的数据。";
+  }
+  render();
+}
+
 async function refresh() {
   const request = ++statusRequest;
+  if (readOnly) return syncViewer(request);
   const device = activeDevice;
   try {
     const response = await fetch("/api/devices");
@@ -1297,6 +1359,7 @@ async function refresh() {
 }
 
 async function sendCapture(path, device, payload, contentType = "application/json") {
+  if (readOnly) throw new Error("本机面板仅可查看");
   const response = await fetch(apiPath(path, device), {
     method: "POST", headers: { "Content-Type": contentType },
     body: contentType === "application/json" ? JSON.stringify(payload) : payload,
@@ -1326,6 +1389,13 @@ async function act(path, payload, contentType = "application/json") {
 
 initControls();
 initCharts();
+byId("viewer-session").addEventListener("change", () => {
+  state = emptyState();
+  viewerAnalysis = null;
+  byId("sync-note").textContent = "正在读取所选记录…";
+  render();
+  refresh();
+});
 byId("live-alerts").addEventListener("click", () => selectView("alerts"));
 byId("batch-start").addEventListener("click", () => runBatch("start"));
 byId("batch-stop").addEventListener("click", () => runBatch("stop"));

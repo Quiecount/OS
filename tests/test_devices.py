@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 from dashboard.__main__ import AgentHandler, Handler
 from dashboard.agent import Agent, Center
 from dashboard.capture import Dashboard
+from dashboard.viewer import viewer_server
 from dashboard.devices import CODE_LIFETIME, ONLINE_FOR, Devices, RemoteDashboard
 
 
@@ -131,6 +132,56 @@ class DevicesTest(unittest.TestCase):
         restarted.step()
         self.assertEqual(restarted.credentials["device"], first)
         self.assertTrue(dashboard.summary()["online"])
+
+    def test_self_view_is_bound_to_authenticated_collector(self):
+        one = self.collector("alpha", 123, Event())
+        two = self.collector("beta", 456, Event())
+        first, second = (agent.credentials["device"] for agent in (one, two))
+        token = one.credentials["token"]
+        own = self.devices.dashboard_for(first)
+        other = self.devices.dashboard_for(second)
+        for dashboard, name, mode in [(own, "mine", "live"), (other, "foreign", "live"),
+                                      (own, "import", "replay")]:
+            folder = dashboard.output / ("session-" + name)
+            folder.mkdir(parents=True)
+            data = {"session": folder.name, "mode": mode, "status": "complete", "events": 123}
+            (folder / "state.json").write_text(json.dumps(data))
+            (folder / "independent-analysis.json").write_text(json.dumps({"session": folder.name}))
+
+        def view(body, identifier=first, query=None):
+            return one.api.post("view", token, body, identifier, query)
+
+        result = view({})
+        self.assertEqual(result["name"], "alpha")
+        self.assertEqual(result["analysis"]["session"], "session-mine")
+        self.assertEqual([item["session"] for item in result["sessions"]], ["session-mine"])
+        own.start("cpu", 15)
+        self.assertEqual(view({})["state"]["session"], own.session.folder.name)
+        self.assertEqual(view({"session": "session-mine"})["state"]["events"], 123)
+        self.assertTrue(view({})["queued"])
+        for body, identifier, query, status in [
+                ({}, second, None, 401), ({"device": second}, first, None, 400),
+                ({}, first, {"device": second}, 400),
+                ({"session": "session-foreign"}, first, None, 400),
+                ({"session": "session-import"}, first, None, 400),
+                ({"session": "../session-foreign"}, first, None, 400)]:
+            with self.assertRaises(HTTPError) as exc:
+                view(body, identifier, query)
+            self.assertEqual(exc.exception.code, status)
+
+    def test_viewer_has_no_admin_routes(self):
+        server = viewer_server(0, lambda session: {"session": session})
+        self.serve(server)
+        base = f"http://127.0.0.1:{server.server_port}"
+        headers = {"X-View-Key": server.view_key}
+        with urlopen(Request(base + "/api/self?session=session-mine", headers=headers)) as response:
+            self.assertEqual(json.load(response)["session"], "session-mine")
+        for path, key, data, code in [
+                ("/api/self", {}, None, 403), ("/api/self?device=local", headers, None, 400),
+                ("/api/devices", headers, None, 404), ("/api/start", headers, b"{}", 405)]:
+            with self.assertRaises(HTTPError) as exc:
+                urlopen(Request(base + path, headers=key, data=data))
+            self.assertEqual(exc.exception.code, code)
 
     def test_code_is_one_time_and_agent_listener_has_no_browser_api(self):
         code = self.devices.create_code("station")["code"]
