@@ -1,5 +1,5 @@
 Name: osmedic-unified
-Version: 1.0.0
+Version: 1.0.3
 Release: 1
 Summary: OSMedic dashboard and guest viewer
 License: LicenseRef-OSMedic

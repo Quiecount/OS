@@ -14,6 +14,9 @@ import sys
 from threading import Thread
 from urllib.error import HTTPError
 
+from report.agent_model import Models
+from report.llm_review import DEFAULT_BASE as GLM_BASE
+
 from . import __main__ as center
 from .agent import Agent, CONFIG, STATE, readiness
 from .devices import write_private
@@ -39,6 +42,29 @@ def lock(folder, name):
     return handle
 
 
+def configure_model(state, update):
+    """沿用网页配置。旧启动器密钥仅作为未保存网页设置时的兼容来源。"""
+    path = state / "devices" / "assistant" / "model.json"
+    legacy = HOME / "glm.key"
+    if path.is_file() and not update:
+        return
+    if update:
+        if path.is_file() and Models(path).current["base"].rstrip("/") != GLM_BASE:
+            print("当前模型使用其他服务。请在网页中切换服务并保存密钥。")
+            return
+        value = getpass("输入 GLM API Key 后回车，直接回车保留当前设置\n").strip()
+        if value:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            models = Models(path)
+            settings = models.current.copy() if path.is_file() else dict(
+                base=GLM_BASE, model="glm-4-flash", stream=True, tools=True)
+            models.configure(dict(settings, key=value), save=True)
+            return
+    if not path.is_file() and legacy.is_file():
+        os.environ.update(OSMEDIC_LLM_API_KEY=legacy.read_text().strip(),
+                          OSMEDIC_LLM_BASE_URL=GLM_BASE, OSMEDIC_LLM_MODEL="glm-4-flash")
+
+
 def host(args):
     ip = str(ipaddress.IPv4Address(args.ip))
     state = HOME / "team-link" if args.state == "new" else Path(args.state)
@@ -50,13 +76,7 @@ def host(args):
     pin = sha256(ca.read_bytes()).hexdigest() if ca.exists() else "new"
     subprocess.run(["bash", "dashboard/team-link/prepare.sh", ip, str(state), pin, "cert-only"], check=True)
     print("OSMEDIC_CA " + base64.b64encode(ca.read_bytes()).decode(), flush=True)
-    key = HOME / "glm.key"
-    if args.configure_ai:
-        value = getpass("输入 GLM API Key 后回车，直接回车保留当前设置\n").strip()
-        if value:
-            key.write_text(value)
-    if key.exists():
-        os.environ.update(OSMEDIC_LLM_API_KEY=key.read_text().strip(), OSMEDIC_LLM_MODEL="glm-4-flash")
+    configure_model(state, args.configure_ai)
     issued = state / "issued" / ip
     sys.argv = ["dashboard", "--port", "18765", "--state-dir", str(state / "devices"),
                 "--agent-host", "127.0.0.1", "--agent-port", "18766",

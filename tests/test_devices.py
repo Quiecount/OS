@@ -8,11 +8,12 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import sleep
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from dashboard.__main__ import AgentHandler, Handler
-from dashboard.agent import Agent, Center
+from dashboard.agent import Agent, Center, Capture
 from dashboard.capture import Dashboard
 from dashboard.viewer import viewer_server
 from dashboard.devices import CODE_LIFETIME, ONLINE_FOR, Devices, RemoteDashboard
@@ -69,6 +70,52 @@ class DevicesTest(unittest.TestCase):
                 return state
             sleep(0.03)
         self.fail("remote session did not finish")
+
+    def test_capacity_negotiation_and_resume_above_128_mib(self):
+        remote = RemoteDashboard(self.root / "remote")
+        remote.heartbeat(True, "")
+        remote.start("cpu", 60)
+        task = remote.heartbeat(True, "")
+        self.assertEqual(task["max_bytes"], 512 * 1024**2)
+        folder = self.root / "client"
+        folder.mkdir()
+        capture = Capture(folder, task, lambda *args: None)
+        capture.worker.join(2)
+        row = {"scene": "cpu", "event": "cpu_metric", "cpu_percent_one_core": 30}
+        line = json.dumps(row).encode() + b"\n"
+        old = 128 * 1024**2
+        for path in (capture.log, remote.session.events_path):
+            with path.open("wb") as f:
+                f.truncate(old)
+        with patch.object(remote, "live_reports"):
+            capture.append(line, row, "cpu")
+            self.assertFalse(capture.session.stop_requested.is_set())
+            end = remote.ingest(task["id"], old, line)
+            self.assertEqual(end, old + len(line))
+            self.assertEqual(remote.ingest(task["id"], old, line), end)
+            self.assertEqual(remote.heartbeat(True, "")["offset"], end)
+        with capture.log.open("ab") as f:
+            f.truncate(task["max_bytes"])
+        capture.append(line, row, "cpu")
+        self.assertTrue(capture.session.stop_requested.is_set())
+        self.assertIn("512 MiB", capture.session.problems["agent"])
+        self.assertEqual(capture.log.stat().st_size, task["max_bytes"])
+
+    def test_legacy_center_and_low_disk(self):
+        work = self.root / "old"
+        work.mkdir()
+        cap = Capture(work, dict(scene="cpu", offset=0, duration=10), lambda *args: None)
+        cap.worker.join(2)
+        self.assertEqual(cap.limit, 128 * 1024**2)
+        with patch("dashboard.devices.shutil.disk_usage") as usage:
+            usage.return_value.free = 10
+            cap.append(b'{"scene":"cpu"}\n', {"scene":"cpu"}, "cpu")
+            self.assertIn("磁盘", cap.session.problems["agent"])
+            self.assertEqual(cap.log.stat().st_size, 0)
+            remote = RemoteDashboard(self.root / "full")
+            remote.heartbeat(True, "")
+            with self.assertRaisesRegex(RuntimeError, "磁盘"):
+                remote.start("cpu", 60)
 
     def test_concurrent_capture_is_scoped_and_history_survives_reconnect(self):
         gate = Event()

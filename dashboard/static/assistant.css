@@ -142,3 +142,23 @@ button.reply-ref:hover, button.reply-ref:focus-visible { background: #235940; co
   .assist-chat { padding: 12px; }
   .assist .welcome { margin: 12px 0; }
 }
+
+/* 以可折叠的执行记录区分工具取证与模型答复。 */
+.assist .a-path { margin: 0 0 14px; padding: 0 13px; background: #f5f9f6; border: 1px solid #dae6df; border-radius: 12px; }
+.assist .a-path > summary { display: flex; align-items: center; gap: 9px; padding: 10px 0; font: 600 13px/1.55 var(--body); color: #25533f; }
+.a-path summary::-webkit-details-marker { display: none; }
+.a-path summary::before, .a-path li::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #488465; flex: none; }
+.a-path summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-right: 3px; }
+.a-path[open] summary::after { transform: rotate(45deg); }
+.a-path time { margin-left: auto; font: 12px var(--mono); font-variant-numeric: tabular-nums; color: #496658; white-space: nowrap; }
+.answer .a-path ol { list-style: none; padding: 2px 0 10px; margin: 0; }
+.answer .a-path li { display:flex; position: relative; align-items: baseline; gap: 10px; margin: 0; padding: 5px 0; font-size: 13px; line-height: 1.6; }
+.a-path li:not(:last-child)::after { content: ""; position: absolute; left: 3.5px; top: 20px; bottom: -9px; border-left: 1px solid #c4d9ca; }
+.a-path li > div { display:flex; align-items: baseline; flex-wrap:wrap; gap: 2px 9px; }
+.a-path li.miss, .a-path[data-state="failed"] summary { color:#974524; }
+.a-path li.miss::before, .a-path[data-state="failed"] summary::before { background:#c66e38; }
+.a-path li.busy::before, .a-path[data-state="working"] summary::before { background:#278357; box-shadow: 0 0 0 3px #d4ebdd; }
+@media (prefers-reduced-motion: no-preference) {
+  .a-path li.busy::before { animation: a-pulse 1.4s ease-in-out infinite; }
+  @keyframes a-pulse { 50% { box-shadow: 0 0 0 6px #27835708; } }
+}

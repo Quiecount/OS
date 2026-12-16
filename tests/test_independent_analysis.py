@@ -31,6 +31,7 @@ class IndependentAnalysisTest(unittest.TestCase):
             self.assertNotIn("RULE_TEXT_MUST_NOT_LEAK", message)
             self.assertNotIn("RULE_DIAGNOSIS_MARKER", message)
             self.assertNotIn("CPU_HOG", message)
+            self.assertNotIn("stress-worker", message)
             evidence, = json.loads(message)["evidence"]
             self.assertEqual(evidence["samples"], 2)
             self.assertEqual(evidence["peak"], 98)
@@ -70,6 +71,18 @@ class IndependentAnalysisTest(unittest.TestCase):
             provider.side_effect = ["", json.dumps({"summary": "证据不足", "findings": []})]
             report = build_independent_report({"cpu": self.raw}, "test", "live")
             self.assertEqual(report["status"], "complete")
+
+    def test_glm_retry_preserves_thinking_and_is_bounded(self):
+        options = dict(base="https://open.bigmodel.cn/api/paas/v4", model="GLM-5.3",
+                       key="fake", thinking="on")
+        attempts = []
+        def provider(base, key, payload):
+            attempts.append((payload["max_tokens"], payload["thinking"]["type"]))
+            raise ValueError("output_truncated")
+        with patch("report.independent_analysis.chat_content", side_effect=provider):
+            result = build_independent_report({"cpu": self.raw}, "test", "live", config=options)
+        self.assertEqual(attempts, [(8192, "enabled"), (12288, "enabled")])
+        self.assertEqual(result["reason"], "output_truncated")
 
     def test_inline_ids_are_checked_and_linked(self):
         evidence = [{"id": "E1", "scene": "cpu"}, {"id": "E2", "scene": "cpu"},

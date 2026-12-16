@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 here = Path(__file__).resolve().parents[1] / "unified"
 rpm = Path(sys.argv[1])
-if rpm.name != "osmedic-unified-1.0.0-1.x86_64.rpm":
+if rpm.name != "osmedic-unified-1.0.3-1.x86_64.rpm":
     sys.exit("请提供 build-unified.sh 生成的对应版本 RPM")
 payload = rpm.read_bytes()
 with ZipFile(sys.argv[2], "w", compression=ZIP_DEFLATED) as archive:

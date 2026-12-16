@@ -144,7 +144,7 @@ class Workspace:
             report = json.loads(item["report"])
             turns.append(dict(id=item["id"], question=item["question"], time=item["created"],
                               text=report["text"], model=report["model"], seconds=report["seconds"],
-                              mechanisms=report.get("mechanisms", []),
+                              steps=report.get("steps", []), mechanisms=report.get("mechanisms", []),
                               refs=[e["id"] for key in ("evidence", "traces") for e in report.get(key, [])]))
         actions = [dict(json.loads(r[1]), status=r[0]) for r in db.execute(
             "SELECT status,data FROM actions WHERE chat=? ORDER BY rowid DESC LIMIT 20", (chat["id"],))]

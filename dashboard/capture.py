@@ -175,15 +175,15 @@ class Session:
     def independent_path(self):
         return self.folder / "independent-analysis.json"
 
-    def diagnose(self, independent=False):
+    def diagnose(self, independent=False, config=None):
         output = self.independent_path if independent else self.diagnosis_path
         try:
             if independent:
                 paths = {scene: self.scene_path(scene) for scene in LOADERS}
-                report = build_independent_report(paths, self.folder.name, self.mode)
+                report = build_independent_report(paths, self.folder.name, self.mode, config=config)
             else:
                 source = json.loads(self.report_path.read_text(encoding="utf-8"))
-                report = build_report(source, self.folder.name, self.incomplete)
+                report = build_report(source, self.folder.name, self.incomplete, config=config)
             temporary = output.with_suffix(".tmp")
             temporary.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
             temporary.replace(output)
@@ -391,7 +391,7 @@ class Dashboard:
                 session.followup_running = alert
             Thread(target=session.followup, args=(selected,), daemon=True).start()
 
-    def start_diagnosis(self, identifier, independent=False):
+    def start_diagnosis(self, identifier, independent=False, config=None):
         with self.lock:
             session = self.session
             if session is None or identifier != session.folder.name:
@@ -409,7 +409,7 @@ class Dashboard:
                     session.independent_status = "running"
                 else:
                     session.diagnosis_status = "running"
-            Thread(target=session.diagnose, args=(independent,), daemon=True).start()
+            Thread(target=session.diagnose, args=(independent, config), daemon=True).start()
 
     def diagnosis(self, independent=False):
         with self.lock:

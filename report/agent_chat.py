@@ -117,19 +117,32 @@ def memory_course(index):
 
 def analyze(index, config, question, history, live, propose, emit, blind=False, repairs=None):
     begin = time.monotonic()
+    # 只发送程序观测到的操作和计数，不记录提示词、模型推理或工具参数。
+    steps = []
+    def progress(label, **info):
+        if blind:
+            emit("step", label)
+            return
+        steps.append(dict(label=label, at=round(time.monotonic() - begin, 2), **info))
+        emit("activity", steps.copy())
+
+    progress("读取探针测量")
     evidence = index.update()
     if not evidence:
         raise ValueError("尚无有效测量，请等待探针写入或选择其他采集记录")
     source = {"measurements": dict(index.counts), "incomplete": dict(index.incomplete),
               "evidence": evidence, "raw_samples": index.examples}
-    emit("step", f"读取 {sum(index.counts.values())} 条测量 · {len(evidence)} 个指标")
+    if steps:
+        steps[-1]["detail"] = f"{sum(index.counts.values()):,} 条测量 · {len(evidence)} 个指标"
+    progress("核对同一对象的时间窗口")
     if blind:
         source.update(blind_context(evidence))
     selected = index.support.collect(len(evidence))
     source["object_evidence"] = selected
     source["object_limit_reached"] = index.support.truncated
     evidence = evidence + selected
-    emit("step", f"已核对同一对象的重复测量和区间证据 · {len(selected)} 项")
+    if steps:
+        steps[-1]["detail"] = f"{len(selected)} 项区间证据"
     prompt = (BLIND_GUIDE if blind else GUIDE) + SUPPORT_GUIDE
     if blind:
         prompt += VERIFY_GUIDE
@@ -163,9 +176,16 @@ snapshot_course 是最近至多 20 条历史快照，相对第一条展示的快
         messages[0]["content"] += (f"本轮最多调用 {MAX_CALLS} 次工具，分至多 {MAX_TOOL_ROUNDS} 批。"
                                    "先用已有跨场景测量筛选，优先核查最可疑的对象，避免重复查询。")
     tokens = 0
+    def stream(event, value):
+        if event == "delta" and steps[-1]["label"] != "生成答复":
+            progress("生成答复")
+        emit(event, value)
+
     for round_no in range(MAX_TOOL_ROUNDS + 1):
+        progress("请求模型分析" if not round_no else "提交取证结果" if not blind else "重新请求评测",
+                 detail=f"第 {round_no+1} 轮")
         answer, usage = complete(config, messages, tools,
-                                 (lambda *_: None) if blind else emit, begin + 150,
+                                 (lambda *_: None) if blind else stream, begin + 150,
                                  schema=finding_schema(evidence) if blind else None)
         tokens = tokens + usage if type(usage) is int and tokens is not None else None
         calls = answer.get("tool_calls")
@@ -193,7 +213,7 @@ snapshot_course 是最近至多 20 条历史快照，相对第一条展示的快
         messages.append({**answer, "tool_calls": calls})
         for call in calls:
             name = call["function"]["name"]
-            emit("step", name)
+            progress(name)
             try:
                 args = json.loads(call["function"]["arguments"])
                 result = run_tool(index, name, args, live, propose)
@@ -201,13 +221,16 @@ snapshot_course 是最近至多 20 条历史快照，相对第一条展示的快
                 result = {"error": "未能取得证据，请检查工具参数、目标进程或采集状态"}
             trace = {"id": f"T{len(traces)+1}", "tool": name, "data": result}
             traces.append(trace)
+            failed = isinstance(result, dict) and "error" in result
+            outcome = "未取得证据" if failed else f"返回 {len(result)} 条记录" if isinstance(result, list) else "已返回结果"
+            steps[-1].update(detail=outcome, ref=trace["id"], failed=failed)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": encode(trace)})
         if not remaining or round_no + 1 == MAX_TOOL_ROUNDS:
             tools = []
             note = "本轮取证已达上限，正在汇总已有证据"
             if skipped:
                 note += f"（另有 {skipped} 项未执行）"
-            emit("step", note)
+            progress(note)
             messages.append({"role": "user", "content": note + "。请直接回答原问题，说明未核实的部分，不再调用工具。"})
     text = answer["content"]
     findings, unconfirmed, review = [], [], "not_needed"
@@ -233,7 +256,7 @@ snapshot_course 是最近至多 20 条历史快照，相对第一条展示的快
         emit("delta", text)
     refs = {r for item in findings for r in item["evidence_ids"]}
     guides = mechanisms([e for e in selected if not blind or e["id"] in refs])
-    return {"text": text, "mechanisms": guides, "model": config["model"], "seconds": round(time.monotonic()-begin, 2),
+    return {"steps": steps, "text": text, "mechanisms": guides, "model": config["model"], "seconds": round(time.monotonic()-begin, 2),
             "tokens": tokens, "findings": findings, "review": review, "unconfirmed": unconfirmed, "traces": traces, "evidence": evidence,
             "counts": source["measurements"], "incomplete": source["incomplete"],
             "sizes": {key: value[0] for key, value in index.positions.items()}}

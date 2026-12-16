@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 $ssh="$env:WINDIR\System32\OpenSSH\ssh.exe"
 $scp="$env:WINDIR\System32\OpenSSH\scp.exe"
-$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.0-1.x86_64.rpm'
+$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.3-1.x86_64.rpm'
 $hash=(Get-FileHash -LiteralPath $rpm -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($hash -ne (Get-Content -LiteralPath "$PSScriptRoot\runtime.sha256" -Raw).Trim()) { throw '安装包校验失败，请重新解压。' }
 $store=Join-Path $env:LOCALAPPDATA 'OSMedic\Launcher'
@@ -174,7 +174,7 @@ try {
     }
     if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {throw "端口 $port 已占用。请检查原启动窗口。"}
     Write-Host '正在检查虚拟机。首次 SSH 连接请核对指纹后输入 yes。'
-    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.0-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
+    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.3-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
     if ($LASTEXITCODE) {throw '连接失败，请检查 SSH 设置及 openEuler x86_64 内核 BTF。'}
     $flag=@($check)[-1]
     $install=''

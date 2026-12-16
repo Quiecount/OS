@@ -6,7 +6,7 @@ import socket
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
-from .agent_model import configure_output
+from .model_config import configure_output
 from .llm_review import MAX_PAYLOAD_BYTES, _config, chat_content
 
 
@@ -195,10 +195,11 @@ def valid_text(value, limit):
 
 
 REASONS = {
-    "not_configured": "面板尚未加载模型密钥和模型名称。",
+    "not_configured": "请在主机的「智能诊断 Agent」中保存模型配置，再点击「重新分析」。",
     "no_measurements": "本会话没有可用于独立分析的采集指标。",
     "context_budget_exceeded": "采集指标摘要超出本次模型请求预算。",
-    "timeout": "模型响应超时，可以重试。",
+    "timeout": "等待模型响应超时。可以稍后重试，或在「智能诊断 Agent」模型设置中关闭思考后再分析。",
+    "response_oversize": "模型响应超过大小限制，请减少输出或关闭思考后重试。",
     "schema_invalid": "模型答复的字段或条数不符合报告格式，请重新分析。",
     "invalid_json": "模型未返回完整的 JSON 报告，请重新分析。",
     "empty_response": "模型没有返回正文，请检查模型的思考模式和输出预算。",
@@ -208,8 +209,8 @@ REASONS = {
 }
 
 
-def _request_report(base, key, payload, evidence):
-    configure_output(payload, base, "auto", finding_schema(evidence))
+def _request_report(base, key, payload, evidence, thinking="auto"):
+    configure_output(payload, base, thinking, finding_schema(evidence))
     if urlsplit(base).hostname == "open.bigmodel.cn":
         payload["response_format"] = {"type": "json_object"}
     allowed = {scene: [e["id"] for e in evidence if e["scene"] == scene] for scene in SCENES}
@@ -221,32 +222,43 @@ def _request_report(base, key, payload, evidence):
         try:
             return parse_findings(chat_content(base, key, payload), evidence, allow_partial=bool(attempt))
         except ValueError as exc:
+            if isinstance(exc, json.JSONDecodeError):
+                raise ValueError("invalid_json") from exc
+            if str(exc) == "response_oversize":
+                raise
             reason = str(exc).removeprefix("schema_invalid:")
             if reason not in {"output_truncated", "empty_response", "invalid_json",
                               "schema_invalid", "invalid_reference"}:
                 raise ValueError("api_error") from exc
             if attempt:
                 raise ValueError(reason) from exc
-            payload["max_tokens"] = 5600
+            # 不更改用户选择的思考模式。仅在思考耗尽预算时增加一次重试的空间。
+            if reason in ("output_truncated", "empty_response") and payload["max_tokens"] == 8192:
+                payload["max_tokens"] = 12288
+            else:
+                payload["max_tokens"] = max(payload["max_tokens"], 5600)
             payload["messages"][0]["content"] += (
                 "上次生成失败。" + REASONS[reason] + "请简短重写 JSON，每项只引用本场景已有的 E 编号。"
             )
 
 
-def build_independent_report(paths, session, mode):
+def build_independent_report(paths, session, mode, *, config=None):
     evidence, coverage = measurement_summary(paths)
     result = {
         "session": session, "source": "measurements", "capture_mode": mode,
         "measurement_rows": sum(item["measurement_rows"] for item in coverage.values()),
         "evidence": evidence, "findings": [], "model": None,
     }
-    base, model, key = _config()
+    base, model, key = _config(config)
     if not evidence:
         reason = "no_measurements"
-    elif not key or not model:
+    elif not model or (config is None and not key):
         reason = "not_configured"
     else:
-        context = json.dumps({"mode": mode, "coverage": coverage, "evidence": evidence},
+        # 进程名只留在本地证据中，不随测量摘要发送。
+        measurements = [dict(item, peak_subject={k: v for k, v in item["peak_subject"].items() if k != "comm"})
+                        for item in evidence]
+        context = json.dumps({"mode": mode, "coverage": coverage, "evidence": measurements},
                              ensure_ascii=False, allow_nan=False)
         if len(context.encode("utf-8")) > MAX_PAYLOAD_BYTES:
             reason = "context_budget_exceeded"
@@ -255,7 +267,7 @@ def build_independent_report(paths, session, mode):
                        "messages": [{"role": "system", "content": SYSTEM_PROMPT},
                                     {"role": "user", "content": context}]}
             try:
-                reply = _request_report(base, key, payload, evidence)
+                reply = _request_report(base, key, payload, evidence, (config or {}).get("thinking", "auto"))
             except socket.timeout:
                 reason = "timeout"
             except HTTPError:

@@ -1415,8 +1415,8 @@ byId("replay").addEventListener("click", () => byId("replay-file").click());
 byId("replay-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
   if (file) {
-    if (file.size > 256 * 1024 * 1024) {
-      actionError = "记录超过 256 MiB，请按采集范围拆分后导入。";
+    if (file.size > 512 * 1024 * 1024) {
+      actionError = "记录超过 512 MiB，请按采集范围拆分后导入。";
       render();
     } else {
       selectScope("all");

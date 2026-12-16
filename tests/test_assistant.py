@@ -142,6 +142,27 @@ class AssistantTest(unittest.TestCase):
                 self.assertIn(f"T{expected}", detail["refs"])
                 self.assertNotIn(f"T{expected+1}", detail["refs"])
 
+    def test_activity_stream_and_history_exclude_private_model_data(self):
+        calls = [{"id": str(i), "function": {"name": "query_raw_events", "arguments": args}}
+                 for i, args in enumerate(['{"scene":"mem"}', '{"scene":"unknown"}'])]
+        log = []
+        def fake(config, messages, tools, emit, *args, **kwargs):
+            if messages[-1]["role"] == "user":
+                return {"tool_calls": calls, "content": "", "reasoning_content": "PRIVATE"}, 1
+            emit("delta", "已核对")
+            return {"content": "已核对"}, 1
+        with patch("report.agent_chat.complete", side_effect=fake):
+            self.workspace.handle(self.db, "chat", dict(chat=self.chat, question="内存"), self.config,
+                                  lambda event, data: log.append((event, json.loads(json.dumps(data)))))
+        steps = self.request("detail", chat=self.chat)["turns"][-1]["steps"]
+        streamed = [data for kind, data in log if kind == "activity"]
+        self.assertEqual(streamed[-1], steps)
+        self.assertEqual(steps[-1]["label"], "生成答复")
+        self.assertEqual([s["ref"] for s in steps if "ref" in s], ["T1", "T2"])
+        self.assertEqual([s["failed"] for s in steps if "ref" in s], [False, True])
+        self.assertNotIn("PRIVATE", str(log))
+        self.assertNotIn("SECRET", str(log))
+
     def test_disabled_tools_are_never_executed(self):
         self.config["tools"] = False
         call = {"id":"a", "function":{"name":"query_raw_events","arguments":'{"scene":"mem"}'}}

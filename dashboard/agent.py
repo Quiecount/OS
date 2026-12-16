@@ -19,7 +19,7 @@ from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_ope
 
 from .__main__ import address_parts
 from .capture import Dashboard, LOADERS, ROOT, Session, stream_scene
-from .devices import MAX_BATCH, MAX_CAPTURE, write_private
+from .devices import DISK_RESERVE, LEGACY_CAPTURE, MAX_BATCH, MAX_CAPTURE, MIB, write_private
 
 
 CONFIG = Path("/etc/osmedic-agent/config.json")
@@ -63,6 +63,10 @@ class Capture:
         self.lock = Lock()
         self.session = Session(folder, "live", job["scene"], None)
         self.offset = job["offset"]
+        # 旧中心未下发容量，超过 128 MiB 后会拒收，不能盲目扩容。
+        self.limit = min(job.get("max_bytes", LEGACY_CAPTURE), MAX_CAPTURE)
+        self.check_space_at = 0
+        self.full = False
         self.collect = collect
         self.job = job
         interrupted = self.log.exists() or self.offset > 0
@@ -88,9 +92,21 @@ class Capture:
                 self.session.read_errors += 1
             return
         with self.lock, self.log.open("ab", buffering=0) as stream:
-            if stream.tell() + len(record) > MAX_CAPTURE:
+            if self.full:
+                return
+            position = stream.tell()
+            problem = None
+            if position + len(record) > self.limit:
+                hint = "请升级主机端" if self.limit == LEGACY_CAPTURE else "请缩短时长或分场景采集"
+                problem = f"单次采集达到 {self.limit // MIB} MiB，已保留完整记录行。{hint}"
+            elif position >= self.check_space_at:
+                if shutil.disk_usage(self.log).free < DISK_RESERVE + 2 * MAX_BATCH:
+                    problem = "接入端磁盘空间不足，已停止并保留已有记录"
+                self.check_space_at = position + MAX_BATCH
+            if problem:
+                self.full = True
                 with self.session.lock:
-                    self.session.problems["agent"] = "采集记录达到 128 MiB，已停止"
+                    self.session.problems["agent"] = problem
                 self.session.stop_requested.set()
                 return
             stream.write(record)
@@ -164,10 +180,13 @@ class Agent:
 
     def start(self, job, ready, problem):
         identifier = job.get("id")
+        limit = job.get("max_bytes", LEGACY_CAPTURE)
         scene, duration, offset = job.get("scene"), job.get("duration"), job.get("offset")
         if (not isinstance(identifier, str) or not re.fullmatch(r"session-[a-zA-Z0-9_]{1,40}", identifier)
                 or scene not in ("all", *LOADERS) or type(duration) is not int or not 5 <= duration <= 300
-                or type(offset) is not int or not 0 <= offset <= MAX_CAPTURE or type(job.get("stop")) is not bool):
+                or type(limit) is not int or limit < MAX_BATCH
+                or type(offset) is not int or not 0 <= offset <= min(limit, MAX_CAPTURE)
+                or type(job.get("stop")) is not bool):
             raise ValueError("中心发来的采集任务无效")
         work = self.folder / identifier
         work.mkdir(mode=0o700, exist_ok=True)

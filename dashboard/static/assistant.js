@@ -362,6 +362,63 @@ const assistantView = (() => {
     get("thread").append(row);
     return row.lastChild;
   }
+  function activity(body, turn) {
+    const box = el("details", undefined, "a-path");
+    const title = el("summary");
+    const headline = el("span");
+    headline.setAttribute("aria-live", "polite");
+    const elapsed = el("time");
+    const list = el("ol");
+    const start = performance.now();
+    box.open = !turn;
+    title.append(headline, elapsed);
+    box.append(title, list);
+    body.before(box);
+    const seconds = n => n < .01 ? "<0.01 s" : Number(n.toFixed(2)) + " s";
+    let latest = [];
+    function render(steps, interrupted = false) {
+      latest = steps;
+      const thread = get("thread");
+      const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 52;
+      const label = step => names[step.label] || step.label;
+      const failed = steps.filter(step => step.failed).length;
+      box.dataset.state = interrupted ? "failed" : turn ? "done" : "working";
+      headline.textContent = interrupted ? "诊断中断" : turn
+        ? "诊断过程 · " + steps.length + " 步" + (failed ? " · " + failed + " 项未取得证据" : "")
+        : label(steps.at(-1)) + "…";
+      list.replaceChildren();
+      steps.forEach((step, i) => {
+        const last = i === steps.length - 1;
+        const pending = !turn && last;
+        const bad = step.failed || (pending && interrupted);
+        const row = el("li", undefined, bad ? "miss" : pending ? "busy" : "");
+        const main = el("div");
+        main.append(el("span", label(step)));
+        if (step.detail) main.append(el("small", step.detail));
+        if (step.ref) main.append(turn ? button(step.ref, () => evidence(turn.id, step.ref), "reply-ref")
+                                      : el("small", step.ref));
+        const end = last ? turn?.seconds : steps[i+1].at;
+        row.append(main, el("time", pending ? (bad ? "中断" : "进行中") : seconds(Math.max(0, end - step.at))));
+        list.append(row);
+      });
+      if (!turn && atEnd) scrollEnd();
+    }
+    if (turn) {
+      elapsed.textContent = seconds(turn.seconds);
+      render(turn.steps);
+      return;
+    }
+    render([{label:"读取原始测量", at:0}]);
+    const tick = () => { elapsed.textContent = Math.floor((performance.now() - start)/1000) + " s"; };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return {render, finish(failed) {
+      clearInterval(timer);
+      if (failed) render(latest, true);
+      else box.dataset.state = "done";
+    }};
+  }
+
   function scrollEnd() {
     get("thread").scrollTop = get("thread").scrollHeight;
   }
@@ -438,6 +495,7 @@ const assistantView = (() => {
     for (const turn of detail?.turns || []) {
       bubble(true, turn.question, stamp(turn.time));
       const reply = bubble(false, turn.text, turn.model + " · " + turn.seconds + " s");
+      if (turn.steps?.length) activity(reply, turn);
       sceneIndex(reply);
       for (const ref of reply.querySelectorAll(".reply-ref")) {
         const id = ref.dataset.ref;
@@ -495,6 +553,7 @@ const assistantView = (() => {
     const epoch = generation;
     const target = blind ? get("comparison") : get("progress");
     job = {device};
+    let path, interrupted = false;
     controls();
     try {
       let id = selected;
@@ -505,6 +564,7 @@ const assistantView = (() => {
         if (!detail?.turns.length) get("thread").replaceChildren();
         bubble(true, question, "你");
         reply = bubble(false, "", config.model);
+        path = activity(reply);
         get("prompt").value = "";
         scrollEnd();
       }
@@ -512,7 +572,10 @@ const assistantView = (() => {
       let pendingFrame = 0;
       await readStream(id, question, (type, text) => {
         if (epoch !== generation) return;
-        if (type === "step") target.textContent = (names[text] || text) + " …";
+        if (type === "activity" && path) {
+          path.render(text);
+          target.textContent = "";
+        } else if (type === "step" && !path) target.textContent = (names[text] || text) + " …";
         if (type === "delta" && reply) {
           replyText += text;
           if (pendingFrame) return;
@@ -529,13 +592,17 @@ const assistantView = (() => {
       if (blind && epoch === generation) selected = null;
     } catch (e) {
       stopPatrol();
-      if (!blind && epoch === generation) get("prompt").value = question;
+      if (!blind && epoch === generation) {
+        interrupted = true;
+        get("prompt").value = question;
+      }
       throw e;
     } finally {
+      path?.finish(interrupted);
       job = null;
       if (page === "assistant" || page === "compare") {
         controls();
-        await load();
+        if (!interrupted || !path) await load();
       }
     }
   }

@@ -39,7 +39,7 @@ def evidence_lines(title, values):
     return [f"{title} · {value}" for value in values] if isinstance(values, list) else []
 
 
-def build_report(source, session, incomplete=(), use_model=True):
+def build_report(source, session, incomplete=(), use_model=True, *, config=None):
     reports = source["reports"]
     scenes = {
         key: [dict(anomaly, llm_review=None) for anomaly in report["anomalies"]]
@@ -51,7 +51,7 @@ def build_report(source, session, incomplete=(), use_model=True):
     )
     for start in range(0, len(selected), REVIEWS_PER_REQUEST):
         batch = selected[start:start + REVIEWS_PER_REQUEST]
-        annotate({"anomalies": batch})
+        annotate({"anomalies": batch}, config=config)
         if not any(row["llm_review"]["status"] in VERDICTS for row in batch):
             reason = batch[0]["llm_review"]["reason"]
             if reason not in ("schema_invalid", "context_budget_exceeded"):

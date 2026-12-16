@@ -15,7 +15,7 @@ from .assistant import Assistant
 
 STATIC = Path(__file__).with_name("static")
 RULES_DIR = ROOT / "analysis" / "rules"
-MAX_UPLOAD = 256 * 1024 * 1024
+MAX_UPLOAD = MAX_CAPTURE
 
 
 def load_rules_conf():
@@ -210,7 +210,11 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == "/api/stop":
                     dashboard.stop()
                 elif path in {"/api/diagnosis", "/api/independent-analysis"}:
-                    dashboard.start_diagnosis(body.get("session"), independent=path == "/api/independent-analysis")
+                    # 每个任务固定一份主机配置，避免并发保存后跨服务混用地址与密钥。
+                    assistant = getattr(self.server, "assistant", None)
+                    config = assistant.models.current.copy() if assistant else None
+                    dashboard.start_diagnosis(body.get("session"), independent=path == "/api/independent-analysis",
+                                              config=config)
                     self.json(HTTPStatus.ACCEPTED, {"ok": True})
                     return
                 else:

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 from threading import Lock, Thread
 from time import monotonic, time
 
@@ -17,7 +18,10 @@ from .capture import Dashboard, LOADERS, MAX_RECORD, Session, parse_row, stream_
 ONLINE_FOR = 30
 RECOVER_FOR = 90
 MAX_BATCH = 512 * 1024
-MAX_CAPTURE = 128 * 1024 * 1024
+MIB = 1024 * 1024
+LEGACY_CAPTURE = 128 * MIB
+MAX_CAPTURE = 512 * MIB
+DISK_RESERVE = 512 * MIB
 CODE_LIFETIME = 600
 ACTIVE = {"running", "stopping", "analyzing"}
 
@@ -214,6 +218,8 @@ class RemoteDashboard(Dashboard):
             if not self.ready:
                 raise RuntimeError(self.problem or "采集端尚未就绪")
             self.require_idle()
+            if shutil.disk_usage(self.output.parent).free < DISK_RESERVE + 2 * MAX_BATCH:
+                raise RuntimeError("中心磁盘空间不足，请先释放空间再采集")
             session = Session(self.folder(), "live", scene, None)
             session.events_path.touch()
             write_private(session.folder / "job.json", {"scene": scene, "started_at": session.started_at})
@@ -243,7 +249,7 @@ class RemoteDashboard(Dashboard):
                 return None
             self.job["delivered"] = True
             return {key: self.job[key] for key in ("id", "scene", "duration")} | {
-                "stop": self.session.status == "stopping", "offset": self.session.events_path.stat().st_size,
+                "max_bytes": MAX_CAPTURE, "stop": self.session.status == "stopping", "offset": self.session.events_path.stat().st_size,
             }
 
     def ingest(self, identifier, offset, payload):
@@ -274,6 +280,10 @@ class RemoteDashboard(Dashboard):
                         return offset + len(payload)
             if offset != received or received + len(payload) > MAX_CAPTURE:
                 raise RuntimeError("批次偏移无效或采集记录达到上限")
+            # 事件总表与分场景文件各写一份；多台设备并发时逐批复查。
+            if shutil.disk_usage(session.folder).free < DISK_RESERVE + 2 * len(payload):
+                self.complete("中心磁盘空间不足，已停止并保留收到的记录")
+                raise RuntimeError("中心磁盘空间不足")
             with ExitStack() as stack:
                 targets = {key: stack.enter_context(session.scene_path(key).open("ab"))
                            for key in records}
