@@ -117,6 +117,100 @@ class AssistantTest(unittest.TestCase):
             self.request("chat",chat=self.chat,question="继续")
         self.assertFalse(self.request("detail",chat=self.chat)["turns"])
 
+    def test_chat_summarizes_at_budget_and_pairs_tool_results(self):
+        for batches in ([6], [8], [4, 3], [1, 1, 1]):
+            with self.subTest(batches=batches):
+                replies = []
+                for turn, count in enumerate(batches):
+                    calls = [{"id": f"{turn}-{i}", "function": {"name": "query_raw_events",
+                              "arguments": '{"scene":"mem"}'}} for i in range(count)]
+                    replies.append(({"role":"assistant", "content":"", "tool_calls":calls}, 10))
+                replies.append(({"content":"根据测量 E1 和 T1 汇总。"}, 5))
+                with patch("report.agent_chat.complete", side_effect=replies) as model, \
+                     patch("report.agent_chat.run_tool", wraps=run_tool) as execute:
+                    self.request("chat", chat=self.chat, question="检查六个场景，哪些异常值得关注？")
+                expected = min(6, sum(batches))
+                self.assertEqual(execute.call_count, expected)
+                messages, tools = model.call_args.args[1:3]
+                self.assertFalse(tools)
+                requested = [c["id"] for m in messages for c in m.get("tool_calls", [])]
+                results = [m["tool_call_id"] for m in messages if m["role"] == "tool"]
+                self.assertEqual(requested, results)
+                self.assertEqual(len(results), expected)
+                detail = self.request("detail", chat=self.chat)["turns"][-1]
+                self.assertIn("汇总", detail["text"])
+                self.assertIn(f"T{expected}", detail["refs"])
+                self.assertNotIn(f"T{expected+1}", detail["refs"])
+
+    def test_disabled_tools_are_never_executed(self):
+        self.config["tools"] = False
+        call = {"id":"a", "function":{"name":"query_raw_events","arguments":'{"scene":"mem"}'}}
+        with patch("report.agent_chat.complete", return_value=({"tool_calls":[call]}, 1)), \
+             patch("report.agent_chat.run_tool") as execute, self.assertRaises(ValueError):
+            self.request("chat", chat=self.chat, question="检查内存")
+        execute.assert_not_called()
+
+    def test_connection_checks_ping_round_trip_without_saving(self):
+        models = Models(self.root / "model.json")
+        config = dict(base="https://api.deepseek.com/v1", key="fake", model="deepseek-flash", tools=True)
+        ping = {"role":"assistant", "content":"", "tool_calls":[
+            {"id":"p", "function":{"name":"ping","arguments":"{}"}}]}
+        with patch("report.agent_model.complete", side_effect=[(ping, 1), ({"content":"OK"}, 1)]) as model:
+            self.assertTrue(models.configure(config, False)["called"])
+            messages, tools = model.call_args.args[1:3]
+            self.assertEqual(messages[-1], {"role":"tool","tool_call_id":"p","content":"pong"})
+            self.assertFalse(tools)
+        with patch("report.agent_model.complete", return_value=(ping, 1)), self.assertRaises(ValueError):
+            models.configure(config, False)
+        self.assertFalse(models.path.exists())
+
+    def test_deepseek_tool_continuation_is_not_visible(self):
+        from email.message import Message
+        from io import BytesIO
+        from report.agent_model import configure_output, decode
+        for stream in (True, False):
+            call = {"id":"p", "function":{"name":"ping","arguments":"{}"}}
+            delta = {"reasoning_content":"private", "tool_calls":[call]}
+            line = json.dumps({"choices":[{"delta" if stream else "message":delta,
+                                           "finish_reason":"tool_calls"}]}).encode()
+            response = BytesIO(b'data: {"choices":[{"delta":{"reasoning_content":"a"}}]}\n'
+                               b'data: ' + line + b'\ndata: [DONE]\n' if stream else line)
+            response.headers = Message()
+            response.headers["Content-Type"] = "text/event-stream" if stream else "application/json"
+            visible = []
+            msg, _ = decode(response, lambda *args: visible.append(args), float("inf"), thinking_model=True)
+            self.assertFalse(visible)
+            self.assertEqual(msg["reasoning_content"], "aprivate" if stream else "private")
+            self.assertEqual(msg["content"], "")
+        for mode, value in (("on","enabled"), ("off","disabled"), ("auto",None)):
+            payload = {}
+            configure_output(payload, "https://api.deepseek.com/v1", mode, None)
+            self.assertEqual(payload.get("thinking", {}).get("type"), value)
+            self.assertNotIn("enable_thinking", payload)
+        payload = {"model":"GLM-5.3", "max_tokens":2800}
+        configure_output(payload, "https://open.bigmodel.cn/api/paas/v4", "on", None)
+        self.assertEqual(payload["max_tokens"], 8192)
+        self.assertEqual(payload["thinking"]["type"], "enabled")
+
+    def test_deepseek_stream_counts_envelope_separately(self):
+        from email.message import Message
+        from io import BytesIO
+        from report.agent_model import decode
+        envelope = {"id":"x"*220, "choices":[{"delta":{"reasoning_content":"a"}}]}
+        stream = (b"data: " + json.dumps(envelope).encode() + b"\n") * 2000
+        self.assertGreater(len(stream), 512000)
+        def read(text, deepseek):
+            final = {"choices":[{"delta":{"content":text}}]}
+            response = BytesIO(stream + b"data: " + json.dumps(final).encode() + b"\ndata: [DONE]\n")
+            response.headers = Message()
+            response.headers["Content-Type"] = "text/event-stream"
+            return decode(response, lambda *_: None, float("inf"), deepseek)[0]
+        self.assertEqual(read("OK", True), {"role":"assistant", "content":"OK"})
+        with self.assertRaises(ValueError):
+            read("OK", False)
+        with self.assertRaises(ValueError):
+            read("x"*24001, True)
+
     def test_key_not_returned_or_reused_at_other_endpoint(self):
         model = Models(self.root / "model.json")
         config = {"base":"https://example.com/v1","key":"secret","model":"a"}

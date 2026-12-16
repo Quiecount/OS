@@ -51,10 +51,19 @@ class Models:
                 write_private(self.path, choice)
                 self.current = choice
                 return self.public()
-        message, _ = complete(choice, [{"role": "user", "content": "Reply OK or call ping."}],
-                              [tool("ping", "Test connection", {})], lambda *_: None,
-                              time.monotonic() + 45)
-        return {"ok": True, "called": bool(message.get("tool_calls"))}
+        deadline = time.monotonic() + 45
+        messages = [{"role": "user", "content": "Call ping once if available, then reply OK."}]
+        message, _ = complete(choice, messages, [tool("ping", "Test connection", {})],
+                              lambda *_: None, deadline)
+        calls = message.get("tool_calls", [])
+        if calls:
+            if not choice["tools"] or len(calls) != 1 or calls[0]["function"]["name"] != "ping":
+                raise ValueError("模型未按要求调用连接测试工具")
+            messages.extend([message, {"role":"tool", "tool_call_id":calls[0]["id"], "content":"pong"}])
+            final, _ = complete(choice, messages, [], lambda *_: None, deadline)
+            if final.get("tool_calls") or not final.get("content", "").strip():
+                raise ValueError("模型未能在工具调用后返回文字答复")
+        return {"ok": True, "called": bool(calls)}
 
 
 def ready(config):
@@ -69,12 +78,22 @@ def tool(name, description, properties, required=()):
                        "additionalProperties": False}}}
 
 
+def supports_thinking(base, model):
+    host = urlsplit(base).hostname
+    return host == "api.deepseek.com" or (host == "open.bigmodel.cn" and model.lower().startswith("glm-5"))
+
+
 def configure_output(payload, base, thinking, schema):
     bailian = (urlsplit(base).hostname or "").endswith(".aliyuncs.com")
     if schema and bailian and payload["model"].startswith("deepseek-v4.1-flash"):
         payload["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "diagnosis", "strict": True, "schema": schema}}
-    if thinking != "auto" or bailian:
+    if supports_thinking(base, payload.get("model", "")):
+        if thinking != "auto":
+            payload["thinking"] = {"type": "enabled" if thinking == "on" else "disabled"}
+        if thinking != "off":
+            payload["max_tokens"] = 8192
+    elif thinking != "auto" or bailian:
         payload["enable_thinking"] = thinking == "on"
 
 
@@ -100,7 +119,9 @@ def complete(config, messages, tools, emit, deadline, schema=None):
     try:
         opener = urllib.request.build_opener(_NoRedirect)
         with opener.open(request, timeout=min(85, remaining)) as response:
-            return decode(response, emit, deadline)
+            return decode(response, emit, deadline, supports_thinking(config["base"], config["model"]))
+    except OverflowError:
+        raise ValueError("模型用完输出额度，答复未完成。可关闭深度思考或缩小排查范围。") from None
     except HTTPError as error:
         raise ValueError(f"模型服务返回 HTTP {error.code}，请核对模型、密钥和工具设置") from None
     except OSError:
@@ -109,17 +130,20 @@ def complete(config, messages, tools, emit, deadline, schema=None):
         raise ValueError("模型返回格式异常或响应中断，可尝试关闭流式或工具调用") from None
 
 
-def decode(response, emit, deadline):
+def decode(response, emit, deadline, thinking_model=False):
     streaming = response.headers.get_content_type() == "text/event-stream"
+    # 流式回复逐片重复元数据。分别限制传输字节和实际答复，避免长思考误触普通 JSON 上限。
+    wire_limit = 8 * 1024 * 1024 if streaming and thinking_model else 512000
     chunks = response if streaming else [response.read(512001)]
     calls = {}
+    continuation = []
     text = ""
     size = 0
     tokens = None
     finished = not streaming
     for raw in chunks:
         size += len(raw)
-        if size > 512000 or time.monotonic() > deadline:
+        if size > wire_limit or time.monotonic() > deadline:
             raise ValueError
         if streaming:
             if not raw.startswith(b"data:"):
@@ -136,12 +160,18 @@ def decode(response, emit, deadline):
         choice = part["choices"][0]
         if choice.get("finish_reason") in ("stop", "tool_calls"):
             finished = True
-        if choice.get("finish_reason") in ("length", "content_filter"):
+        if choice.get("finish_reason") == "length":
+            raise OverflowError
+        if choice.get("finish_reason") == "content_filter":
             raise ValueError
         delta = choice.get("delta") or choice.get("message") or {}
+        if thinking_model and delta.get("reasoning_content"):
+            continuation.append(delta["reasoning_content"])
         content = delta.get("content") or ""
         if content:
             text += content
+            if len(text) > 24000:
+                raise ValueError
             emit("delta", content)
         for index, call in enumerate(delta.get("tool_calls") or []):
             slot = calls.setdefault(call.get("index", index),
@@ -149,9 +179,14 @@ def decode(response, emit, deadline):
             slot["id"] += call.get("id") or ""
             for key in ("name", "arguments"):
                 slot["function"][key] += call.get("function", {}).get(key) or ""
-    if not finished or (not text.strip() and not calls) or len(text) > 24000:
+    if not finished or (not text.strip() and not calls):
         raise ValueError
     result = {"role": "assistant", "content": text}
     if calls:
         result["tool_calls"] = list(calls.values())
+        # 工具续调所需字段仅在本次请求链中传递，不进入页面、历史记录或报告。
+        if continuation:
+            result["reasoning_content"] = "".join(continuation)
+    if len(encode(result).encode()) > 512000:
+        raise ValueError
     return result, tokens
