@@ -44,4 +44,6 @@ if [[ ! -s "$dir/center.key" ]] ||
     mv "$dir/new.crt" "$dir/center.crt"
 fi
 openssl x509 -in "$dir/center.crt" -noout -enddate -ext subjectAltName
-python3 -I "$pack" "$state" "$rpm_path"
+if [[ $rpm_path != cert-only ]]; then
+    python3 -I "$pack" "$state" "$rpm_path"
+fi
