@@ -17,6 +17,7 @@ make build/{syscall_hotspot,cpu_hog,io_latency,mem_pressure,lock_contention,net_
 cp build/{syscall_hotspot,cpu_hog,io_latency,mem_pressure,lock_contention,net_latency} \
    build/{io_latency,mem_pressure,lock_contention,net_latency}.bpf.o "$work/$name/build/"
 cp dashboard/*.py "$work/$name/dashboard/"
+cp -R dashboard/static "$work/$name/dashboard/"
 cp -R dashboard/packaging "$work/$name/dashboard/"
 cp report/*.py "$work/$name/report/"
 tar -czf "$work/SOURCES/$name.tar.gz" -C "$work" "$name"

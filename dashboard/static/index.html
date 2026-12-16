@@ -34,6 +34,10 @@
           <a class="line-btn" href="#devices">切换设备</a>
         </div>
       </header>
+      <section id="viewer-toolbar" class="capture" hidden>
+        <div><h2>本机诊断 · 只读</h2><p id="sync-note" role="status">正在同步主机采集结果…</p></div>
+        <label>查看记录 <select id="viewer-session"><option value="">最新采集（自动跟随）</option></select></label>
+      </section>
       <p class="error" id="error" role="alert" hidden></p>
       <section class="live-monitor" id="live-monitor" hidden aria-label="实时检测">
         <div>
