@@ -35,7 +35,7 @@
         </div>
       </header>
       <section id="viewer-toolbar" class="capture" hidden>
-        <div><h2>本机诊断 · 只读</h2><p id="sync-note" role="status">正在同步主机采集结果…</p></div>
+        <div><h2 id="viewer-role">本机诊断 · 只读</h2><p id="sync-note" role="status">正在同步主机采集结果…</p></div>
         <label>查看记录 <select id="viewer-session"><option value="">最新采集（自动跟随）</option></select></label>
       </section>
       <p class="error" id="error" role="alert" hidden></p>
@@ -239,6 +239,7 @@
         <div class="assist-bar">
           <label>采集记录 <select id="a-session" aria-label="选择采集记录"></select></label>
           <button id="a-model" class="line-btn">模型配置</button>
+          <button id="a-usage" class="line-btn" hidden>用量与记录</button>
           <button id="a-memory" class="line-btn">记忆管理</button>
         </div>
         <div class="assist-grid panel">
@@ -281,6 +282,20 @@
         </div>
         <div class="panel" id="a-comparison"></div>
       </section>
+      <dialog id="agent-access" class="assist">
+        <form id="access-form">
+          <div class="assist-bar"><h2 id="access-title">接入端权限</h2><button type="button" class="line-btn" id="access-close">关闭</button></div>
+          <p>授权范围仅限该设备的实机采集。模型、密钥和对话由接入端自行管理。</p>
+          <label><input type="checkbox" id="access-enabled"> 允许 Agent 问答和只读排查</label>
+          <label><input type="checkbox" id="access-history"> 允许查询本机历史采集</label>
+          <label><input type="checkbox" id="access-export"> 允许导出 Agent 报告</label>
+          <p>关闭历史权限时，仅可就最新实机采集提问。关闭问答不会清除对方已保存的内容。</p>
+          <button type="submit" class="primary" id="access-save">保存权限</button>
+          <p role="status" id="access-result"></p>
+          <h3>最近的授权与取证记录</h3>
+          <div id="access-audit"></div>
+        </form>
+      </dialog>
       <dialog id="a-dialog" class="assist">
         <div class="assist-bar"><h2 id="a-heading"></h2><button class="line-btn" id="a-close">关闭</button></div>
         <div id="a-body"></div>

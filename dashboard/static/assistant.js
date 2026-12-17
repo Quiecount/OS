@@ -1,5 +1,8 @@
 "use strict";
 const assistantView = (() => {
+  const viewer = document.body.dataset.viewer === "true";
+  const auth = () => viewer ? {"X-View-Key":sessionStorage.getItem("viewKey") || ""} : {};
+  let policy = "";
   const get = name => document.getElementById("a-" + name);
   const scenes = {cpu:"CPU 与调度", io:"I/O 延迟", mem:"内存与 OOM", syscall:"系统调用", lock:"锁竞争", net:"网络"};
   const names = {query_raw_events:"查询原始测量", get_top_processes:"进程峰值",
@@ -61,15 +64,15 @@ const assistantView = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   function url(op, query) {
-    const params = new URLSearchParams({device, ...query});
+    const params = new URLSearchParams(viewer ? query : {device, ...query});
     return "/api/agent/" + op + "?" + params;
   }
   function post(body) {
-    return {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)};
+    return {method:"POST", headers:{"Content-Type":"application/json", ...auth()}, body:JSON.stringify(body)};
   }
   async function api(op, body, query) {
     const epoch = generation;
-    const response = await fetch(url(op, query), body ? post(body) : {});
+    const response = await fetch(url(op, query), body ? post(body) : {headers:auth()});
     const value = await response.json();
     if (epoch !== generation) throw new Error("页面已切换");
     if (!response.ok) throw new Error(value.error);
@@ -109,19 +112,30 @@ const assistantView = (() => {
     get("download").disabled = !comparison;
     get("new").disabled = active;
     get("delete").disabled = get("rename").disabled = active || !selected;
+    get("export").hidden = viewer && !data?.export;
     get("export").disabled = active || !detail?.turns.length;
     get("repair").hidden = get("patrol").hidden = !live() || Boolean(reviewing);
     get("repair").disabled = active;
     get("patrol").textContent = patrol ? "停止巡检" : "开启巡检";
     get("model").textContent = config?.ready ? "模型 · " + config.model : "配置模型";
-    get("info").textContent = session ? (live() ? "实时采集" : "文件分析") + "\n" + session : "等待采集";
+    const running = live() || (viewer && capture?.session === session && capture?.status === "running");
+    get("info").textContent = session ? (running ? "采集中 · 每次提问读取最新测量" : "文件分析") + "\n" + session : "等待采集";
   }
   function stopPatrol() {
     clearInterval(patrol);
     patrol = null;
   }
-  function update(next, id, state) {
-    const changed = next !== page || device !== id;
+  function update(next, id, state, access) {
+    const nextPolicy = viewer ? JSON.stringify(access || {}) : "";
+    const changed = next !== page || device !== id || nextPolicy !== policy;
+    if (viewer && policy !== nextPolicy) {
+      policy = nextPolicy;
+      selected = detail = data = config = null;
+      session = "";
+      for (const name of ["thread","history","evidence","actions","session"]) get(name).replaceChildren();
+      get("prompt").value = "";
+    }
+    if (viewer && changed && next === "assistant") session = state.session || "";
     const refresh = capture?.session !== state.session || capture?.status !== state.status;
     if (next === "overview" && state.session && capture?.session !== state.session && !job) {
       session = state.session;
@@ -146,6 +160,10 @@ const assistantView = (() => {
     }
     if (!["assistant","compare"].includes(page)) return;
     if (!live()) stopPatrol();
+    if (viewer && refresh && !job && !access?.history) {
+      session = state.session || "";
+      selected = detail = null;
+    }
     if (changed || (refresh && !job)) attempt(load)();
     else if (refresh) controls();
   }
@@ -153,7 +171,10 @@ const assistantView = (() => {
     [data, config] = await Promise.all([api("history"), api("config")]);
     const options = data.sessions.filter(item => page === "assistant" || item.complete);
     if (page === "compare" && !session) session = data.chats.find(c => c.blind && c.completed)?.session || "";
-    if (!options.some(item => item.name === session)) session = options[0]?.name || "";
+    if (!options.some(item => item.name === session)) {
+      if (viewer && session && page === "assistant") error("该记录未授权，已切换至可用的本机记录。");
+      session = options[0]?.name || "";
+    }
     const menu = get(page === "assistant" ? "session" : "compare-session");
     menu.replaceChildren(...options.map(item => option((item.complete ? "" : "采集中 · ") +
         (item.archived ? "历史样本 · " : "") + stamp(item.time) + " · " + item.name.slice(-8), item.name)));
@@ -494,7 +515,7 @@ const assistantView = (() => {
     }
     for (const turn of detail?.turns || []) {
       bubble(true, turn.question, stamp(turn.time));
-      const reply = bubble(false, turn.text, turn.model + " · " + turn.seconds + " s");
+      const reply = bubble(false, turn.text, turn.model + " · " + turn.seconds + " s" + (Number.isInteger(turn.tokens) ? " · " + turn.tokens + " tokens" : ""));
       if (turn.steps?.length) activity(reply, turn);
       sceneIndex(reply);
       for (const ref of reply.querySelectorAll(".reply-ref")) {
@@ -705,7 +726,7 @@ const assistantView = (() => {
         if (page === "assistant") await showChat(selected);
       } else get("result").textContent = result.called ? "连接成功，已验证工具调用" : "连接成功，本次无工具调用";
     }
-    open("Agent 模型配置",el("p","适用于所有设备。发送问题、必要的历史上下文和脱敏测量至所选服务。密钥仅保存在虚拟机。"),
+    open("Agent 模型配置",el("p",viewer ? "仅用于你的接入端。密钥保存在本机虚拟机，问题、对话上下文和脱敏测量直接发给你选择的模型服务。请勿填写密码等敏感信息。" : "适用于所有设备。发送问题、必要的历史上下文和脱敏测量至所选服务。密钥仅保存在虚拟机。"),
       provider, base.label, model.label, key.label, stream.label, tools.label, thinking, clear.label,
       button("测试连接",()=>configure(false)),button("保存配置",()=>configure(true),"primary"));
   }
@@ -720,7 +741,7 @@ const assistantView = (() => {
       }));
       return p;
     });
-    open("设备记忆", el("p","日常对话参考最近三份会话摘要、修复结果与最近八条记忆。独立评测不读取这些内容。"),
+    open("设备记忆", el("p",viewer ? "本机独立保存。问答仅使用当前对话和最近八条主动保存的记忆，不导入主机或其他对话的摘要。" : "日常对话参考最近三份会话摘要、修复结果与最近八条记忆。独立评测不读取这些内容。"),
       ...lines,note.label,button("保存记忆",async () => {
         await api("memory",{text:note.input.value});
         await load();
@@ -804,6 +825,19 @@ const assistantView = (() => {
     get("dialog").onclose = () => get("body").replaceChildren();
     get("close").onclick = () => get("dialog").close();
     get("model").onclick = attempt(settings);
+    get("usage").hidden = !viewer;
+    get("usage").onclick = attempt(async () => {
+      const info = await api("usage");
+      const titles = {new:"创建对话", chat:"提问", memory:"编辑记忆", rename:"重命名", delete:"删除对话",
+        config:"保存模型", test:"测试连接", evidence:"查看证据", detail:"查看对话", report:"导出报告", denied:"未开放操作"};
+      const log = el("div", undefined, "audit-list");
+      for (const row of info.recent) log.append(el("p", stamp(row.at) + " · " + (titles[row.op] || row.op)
+        + (row.ok ? "" : " · 未完成") + (row.session ? " · " + row.session.slice(-8) : "")
+        + (Number.isInteger(row.tokens) ? " · " + row.tokens + " tokens" : "")));
+      open("本机用量与操作记录", el("h3", "已完成 " + info.turns + " 次问答 · 已知用量 " + info.tokens.toLocaleString() + " tokens"),
+        el("p", "共 " + info.metered + " 次有完整用量。未计入模型未回传用量、连接测试和失败请求，费用以提供商账单为准。"),
+        el("h3", "最近操作"), log);
+    });
     get("memory").onclick = attempt(memories);
     get("new").onclick = attempt(() => {
         session = get("session").value;
@@ -881,6 +915,6 @@ const assistantView = (() => {
       controls();
     });
   }
-  if (document.body.dataset.viewer !== "true") init();
+  init();
   return {update};
 })();

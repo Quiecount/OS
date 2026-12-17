@@ -144,6 +144,9 @@ def analyze(index, config, question, history, live, propose, emit, blind=False, 
     if steps:
         steps[-1]["detail"] = f"{len(selected)} 项区间证据"
     prompt = (BLIND_GUIDE if blind else GUIDE) + SUPPORT_GUIDE
+    if hasattr(index, "check_access"):
+        prompt += ("本次为接入端问答。只解释当前已授权设备的本次实机采集。"
+                   "其他设备及未提供的记录不可访问，不得虚构。若问题与本机采集无关，请说明范围并引导用户回到本机诊断。只提供排查、修复和验证建议，不执行操作。")
     if blind:
         prompt += VERIFY_GUIDE
         if not selected:
@@ -184,6 +187,8 @@ snapshot_course 是最近至多 20 条历史快照，相对第一条展示的快
     for round_no in range(MAX_TOOL_ROUNDS + 1):
         progress("请求模型分析" if not round_no else "提交取证结果" if not blind else "重新请求评测",
                  detail=f"第 {round_no+1} 轮")
+        if hasattr(index, "check_access"):
+            index.check_access()
         answer, usage = complete(config, messages, tools,
                                  (lambda *_: None) if blind else stream, begin + 150,
                                  schema=finding_schema(evidence) if blind else None)

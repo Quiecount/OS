@@ -1,5 +1,6 @@
-"""通过已登记的设备身份，向本机提供中心的只读诊断视图。"""
+"""用已登记的身份读取本机诊断，并在获授权时提供接入端本地问答。"""
 import argparse
+import hashlib
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -10,11 +11,25 @@ from urllib.request import Request
 
 from .__main__ import Handler, STATIC
 from .agent import Center
+from .assistant import Assistant
 
 
 class ViewerHandler(Handler):
+    def allow_view(self):
+        key = self.headers.get("X-View-Key", "")
+        if key.isascii() and secrets.compare_digest(key, self.server.view_key):
+            return True
+        self.json(403, {"error": "请重新打开接入终端显示的本机链接"})
+        return False
+
     def do_POST(self):
-        self.json(405, {"error": "此面板只允许查看"})
+        if not self.authorized(write=True):
+            return
+        url = urlsplit(self.path)
+        if not url.path.startswith("/api/agent/") or not self.server.assistant:
+            self.json(405, {"error": "接入端不能执行此操作"})
+        elif self.allow_view():
+            self.server.assistant.route(self, url, True)
 
     def do_GET(self):
         if not self.authorized():
@@ -27,12 +42,14 @@ class ViewerHandler(Handler):
         if url.path in self.web_files or url.path == "/favicon.ico":
             super().do_GET()
             return
+        if url.path.startswith("/api/agent/") and self.server.assistant:
+            if self.allow_view():
+                self.server.assistant.route(self, url, False)
+            return
         if url.path != "/api/self":
             self.json(404, {"error": "接口不存在"})
             return
-        key = self.headers.get("X-View-Key", "")
-        if not key.isascii() or not secrets.compare_digest(key, self.server.view_key):
-            self.json(403, {"error": "请重新打开接入终端显示的只读链接"})
+        if not self.allow_view():
             return
         query = parse_qs(url.query, keep_blank_values=True)
         if set(query) - {"session"} or len(query.get("session", [])) > 1:
@@ -59,21 +76,37 @@ def reader(config, credentials):
     if not center.address.startswith("https://"):
         raise ValueError("只读同步需要经过证书校验的 HTTPS 中心")
 
-    def read_view(session):
-        body = json.dumps({"session": session}).encode()
+    def request(path, payload):
+        body = json.dumps(payload).encode()
         headers = {"Authorization": "Bearer " + credentials["token"], "X-Device": credentials["device"],
                    "Content-Type": "application/json"}
-        request = Request(center.address + "/agent/view", data=body, headers=headers)
-        with center.opener.open(request, timeout=8) as response:
+        req = Request(center.address + "/agent/" + path, data=body, headers=headers)
+        with center.opener.open(req, timeout=8 if path == "view" else 60) as response:
             return json.loads(response.read(16 * 1024 * 1024))
 
+    def read_view(session):
+        return request("view", {"session": session})
+
+    def evidence(payload):
+        try:
+            return request("evidence", payload)
+        except HTTPError as error:
+            if error.code in (401, 403):
+                raise PermissionError("设备或会话未授权") from None
+            raise ValueError("中心未提供此项测量，请检查版本与采集状态") from None
+        except (OSError, ValueError):
+            raise ValueError("取证失败，请检查中心连接") from None
+
+    read_view.evidence = evidence
+    read_view.scope = hashlib.sha256((credentials["device"] + ":" + credentials["token"]).encode()).hexdigest()
     return read_view
 
 
-def viewer_server(port, read_view):
+def viewer_server(port, read_view, agent_root=None):
     server = ThreadingHTTPServer(("127.0.0.1", port), ViewerHandler)
     server.view_key = secrets.token_urlsafe(32)
     server.read_view = read_view
+    server.assistant = Assistant(agent_root / read_view.scope, read_view.evidence) if agent_root else None
     return server
 
 
@@ -89,8 +122,8 @@ def main():
         if not identity.get("device") or not identity.get("token"):
             raise ValueError("请先完成设备登记")
         read_view = reader(json.loads(config.read_text(encoding="utf-8")), identity)
-        with viewer_server(args.port, read_view) as server:
-            print(f"本机只读面板 http://127.0.0.1:{server.server_port}/#view={server.view_key}", flush=True)
+        with viewer_server(args.port, read_view, state / "self-agent") as server:
+            print(f"本机诊断面板 http://127.0.0.1:{server.server_port}/#view={server.view_key}", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:
         pass

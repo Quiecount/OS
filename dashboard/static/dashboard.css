@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body[data-viewer] :is(#device-nav, .device-context a, #view-overview > .capture, .session-line .session-actions,
-  #download-rule-report, #download-diagnosis, #generate-diagnosis, [data-view="assistant"], [data-view="compare"],
+  #download-rule-report, #download-diagnosis, #generate-diagnosis, [data-view="compare"],
   .scene-extras-grid, #download-followup) { display: none !important; }
 #viewer-toolbar { margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
 #viewer-toolbar label { max-width: 100%; }
@@ -306,3 +306,15 @@ pre { margin: 7px 0; max-height: 250px; overflow: auto; padding: 9px; color: #28
 @media (prefers-reduced-motion: no-preference) {
   button { transition: background-color .16s, border-color .16s; }
 }
+
+body[data-viewer]:not([data-self-agent]) [data-view="assistant"] { display: none; }
+#agent-access { width: min(490px,95vw); }
+#agent-access label { display: flex; gap: 10px; align-items: center; margin: 14px 0; }
+#agent-access input { width: 16px; height: 16px; accent-color: var(--pine); }
+#agent-access h3 { margin-top: 16px; }
+#agent-access p, .audit-list, #access-audit { font-size: 13px; color: var(--muted); line-height: 1.6; }
+#access-save { margin: 14px 0 4px; }
+.audit-list, #access-audit { max-height: 220px; overflow: auto; margin-top: 8px; }
+.audit-list p, #access-audit p { border-top: 1px solid var(--line); padding: 7px 0; }
+.devices-table .agent-permission { display: block; font-size: 13px; color: var(--muted); padding: 5px 0; margin-top: 4px; }
+.devices-table .agent-permission[data-enabled=true] { color: #206a49; font-weight: 600; }

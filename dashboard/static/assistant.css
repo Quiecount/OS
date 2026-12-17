@@ -123,8 +123,8 @@ button.reply-ref:hover, button.reply-ref:focus-visible { background: #235940; co
 .a-mechanisms section { background: #f5f8f5; padding: 14px; border-radius: 9px; margin-bottom: 10px; }
 .a-mechanisms p { display: flex; gap: 12px; font-size: 14px; margin: 6px 0; }
 .a-mechanisms b { flex-shrink: 0; color: #3a6a57; }
-#a-dialog { width: min(480px,95vw); color: var(--ink); padding: 24px; border-radius: 14px; border: 1px solid var(--line); }
-#a-dialog::backdrop { background: #12282264; }
+#a-dialog, #agent-access { width: min(480px,95vw); color: var(--ink); padding: 24px; border-radius: 14px; border: 1px solid var(--line); }
+#a-dialog::backdrop, #agent-access::backdrop { background: #12282264; }
 #a-dialog label { display: block; font-size: 13px; margin: 12px 0; }
 #a-dialog input:not([type=checkbox]), #a-dialog select { width: 100%; margin-top: 4px;
   padding: 9px; border: 1px solid #c5d4cb; border-radius: 6px; font: inherit; color: inherit; }

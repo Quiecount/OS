@@ -169,6 +169,19 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/agent/"):
             self.server.assistant.route(self, url, True)
             return
+        if path == "/api/agent-access":
+            try:
+                body = self.read_json(1024)
+                identifier = body.get("device")
+                if not isinstance(identifier, str):
+                    raise ValueError("请选择接入端")
+                registry = self.server.devices
+                if "policy" in body:
+                    registry.set_access(identifier, body["policy"])
+                self.json(200, {"policy": registry.access(identifier), "audit": registry.audit.summary(identifier)})
+            except (ValueError, OSError, RecursionError):
+                self.json(400, {"error": "接入端权限读取或保存失败"})
+            return
         if path == "/api/enroll":
             try:
                 body = self.read_json(1024)
@@ -264,7 +277,7 @@ class AgentHandler(Handler):
     def do_POST(self):
         url = urlsplit(self.path)
         path = url.path
-        if self.headers.get("Origin") or path not in {"/agent/enroll", "/agent/poll", "/agent/batch", "/agent/finish", "/agent/view"}:
+        if self.headers.get("Origin") or path not in {"/agent/enroll", "/agent/poll", "/agent/batch", "/agent/finish", "/agent/view", "/agent/evidence"}:
             self.json(HTTPStatus.NOT_FOUND, {"error": "接口不存在"})
             return
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -279,11 +292,18 @@ class AgentHandler(Handler):
             query = parse_qs(url.query)
             identifier = self.headers.get("X-Device", "")
             device = self.server.devices.authenticate(identifier, token)
+            if path == "/agent/evidence":
+                if url.query:
+                    raise ValueError("只能查询本设备")
+                data = self.server.devices.evidence_for(identifier, device, self.read_json(2048))
+                self.json(200, data)
+                return
             if path == "/agent/view":
                 body = self.read_json(512)
                 if url.query or set(body) - {"session"}:
                     raise ValueError("只允许选择本机采集记录")
                 view = device.read_view(body.get("session"))
+                view["agent"] = self.server.devices.access(identifier)
                 view["name"] = self.server.devices.records[identifier]["name"]
                 self.json(HTTPStatus.OK, view)
                 return

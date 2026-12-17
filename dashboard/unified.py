@@ -86,7 +86,7 @@ def host(args):
 
 
 def display(config, identity, agent=None):
-    with viewer_server(18767, reader(config, identity)) as server:
+    with viewer_server(18767, reader(config, identity), HOME / "self-agent") as server:
         print(f"OSMEDIC_VIEW http://127.0.0.1:18767/#view={server.view_key}", flush=True)
         if agent is None:
             server.serve_forever()

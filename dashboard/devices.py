@@ -12,6 +12,7 @@ import shutil
 from threading import Lock, Thread
 from time import monotonic, time
 
+from .peer import Audit, DEFAULT_ACCESS, EvidenceService
 from .capture import Dashboard, EventFiles, LOADERS, MAX_RECORD, Session, parse_row, stream_scene
 
 
@@ -55,6 +56,7 @@ class RemoteDashboard(Dashboard):
         self.ready = False
         self.problem = ""
         self.job = None
+        self.evidence = EvidenceService()
         self.view_index = {}
         self.restore()
 
@@ -124,7 +126,7 @@ class RemoteDashboard(Dashboard):
     def online(self, now):
         return now - self.last_seen < ONLINE_FOR
 
-    def read_view(self, requested=None):
+    def read_view(self, requested=None, *, include_analysis=True):
         """只读本设备的实机采集，排除中心导入的回放和其他设备的数据。"""
         if requested is not None and (not isinstance(requested, str)
                                       or not re.fullmatch(r"session-[a-zA-Z0-9_]{1,40}", requested)):
@@ -177,7 +179,7 @@ class RemoteDashboard(Dashboard):
         if selected:
             folder, state = selected
             path = folder / "independent-analysis.json"
-            if (path.is_file() and not path.is_symlink()
+            if (include_analysis and path.is_file() and not path.is_symlink()
                     and state.get("independent_status") not in ("running", "failed")):
                 report = json.loads(path.read_text(encoding="utf-8"))
                 if report.get("session") == state["session"]:
@@ -369,6 +371,7 @@ class Devices:
         self.agent_address = agent_address
         self.lock = Lock()
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.audit = Audit(folder)
         self.registry = folder / "devices.json"
         self.records = json.loads(self.registry.read_text(encoding="utf-8")) if self.registry.is_file() else {}
         self.codes = {}
@@ -425,6 +428,41 @@ class Devices:
                 raise PermissionError("采集端身份无效")
         return self.dashboard_for(identifier)
 
+    def access(self, identifier):
+        with self.lock:
+            if identifier not in self.records:
+                raise ValueError("设备不存在")
+            return dict(self.records[identifier].get("agent", DEFAULT_ACCESS))
+
+    def set_access(self, identifier, policy):
+        if (not isinstance(identifier, str) or not isinstance(policy, dict)
+                or policy.keys() != DEFAULT_ACCESS.keys() or any(type(v) is not bool for v in policy.values())):
+            raise ValueError("权限设置无效")
+        with self.lock:
+            if identifier not in self.records:
+                raise ValueError("只能为已登记的接入端设置权限")
+            updated = {**self.records, identifier: {**self.records[identifier], "agent": policy}}
+            write_private(self.registry, updated)
+            self.records = updated
+        self.audit.add(identifier, "grant" if policy["enabled"] else "revoke", True)
+
+    def evidence_for(self, identifier, device, body):
+        name = body.get("session")
+        op = "query" if "query" in body else "snapshot"
+        try:
+            data = device.evidence.read(device, self.access(identifier), body)
+            # 扫描大文件期间可能已撤权。返回证据前再检查一次。
+            if body:
+                latest = device.evidence.read(device, self.access(identifier), {})
+                if name not in {s["name"] for s in latest["sessions"]}:
+                    raise PermissionError("权限或当前采集已变化")
+        except (PermissionError, ValueError):
+            self.audit.add(identifier, op if body else "access", False)
+            raise
+        if body:
+            self.audit.add(identifier, op, True, name)
+        return data
+
     def list(self):
         local = self.local.session
         items = [{"id": "local", "name": "中心虚拟机", "hostname": "本地采集", "kernel": "", "online": True,
@@ -437,5 +475,5 @@ class Devices:
             records = list(self.records.items())
         for identifier, record in records:
             public = {key: record[key] for key in ("name", "hostname", "kernel")}
-            items.append({"id": identifier, **public, **self.dashboard_for(identifier).summary()})
+            items.append({"id": identifier, "agent": record.get("agent", DEFAULT_ACCESS), **public, **self.dashboard_for(identifier).summary()})
         return {"devices": items, "agent_address": self.agent_address}

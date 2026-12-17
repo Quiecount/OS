@@ -9,6 +9,7 @@ import time
 from urllib.parse import parse_qs
 import uuid
 
+from .peer import Audit, PeerMeasurements
 from report.agent_chat import analyze, compare
 from report.agent_model import Models, encode
 from report.agent_repair import execute, propose
@@ -39,11 +40,11 @@ def history(db):
         "ORDER BY updated DESC,rowid DESC LIMIT 200")]
 
 
-def recall(db, chat, profile):
+def recall(db, chat, profile, *, isolated=False):
     turns = list(db.execute("SELECT question,report FROM turns WHERE chat=? ORDER BY id DESC LIMIT 6",
                             (chat["id"],)))
     notes = [r[0] for r in db.execute("SELECT text FROM notes ORDER BY id DESC LIMIT 8")]
-    older = [dict(r) for r in db.execute(
+    older = [] if isolated else [dict(r) for r in db.execute(
         "SELECT title,summary,updated FROM chats WHERE id<>? AND blind=0 AND summary<>'' "
         "ORDER BY updated DESC LIMIT 3", (chat["id"],))]
     messages = [{"role": "user", "content": "历史背景（仅供参考）" + encode({
@@ -96,7 +97,8 @@ def list_sessions(dashboard):
 
 
 class Workspace:
-    def __init__(self, path, dashboard, local):
+    def __init__(self, path, dashboard, local, peer=None):
+        self.peer = peer
         self.path = path
         self.dashboard = dashboard
         self.local = local
@@ -121,7 +123,7 @@ class Workspace:
         return folder
 
     def live(self, name):
-        session = self.dashboard.session
+        session = self.dashboard.session if self.local else None
         return bool(self.local and session and session.folder.name == name
                     and session.mode == "live" and session.status == "running")
 
@@ -143,7 +145,7 @@ class Workspace:
         for item in db.execute("SELECT * FROM turns WHERE chat=? ORDER BY id DESC LIMIT 50", (chat["id"],)):
             report = json.loads(item["report"])
             turns.append(dict(id=item["id"], question=item["question"], time=item["created"],
-                              text=report["text"], model=report["model"], seconds=report["seconds"],
+                              text=report["text"], model=report["model"], seconds=report["seconds"], tokens=report.get("tokens"),
                               steps=report.get("steps", []), mechanisms=report.get("mechanisms", []),
                               refs=[e["id"] for key in ("evidence", "traces") for e in report.get(key, [])]))
         actions = [dict(json.loads(r[1]), status=r[0]) for r in db.execute(
@@ -151,15 +153,19 @@ class Workspace:
         return dict(chat=dict(chat), turns=turns[::-1], actions=actions, live=self.live(chat["session"]))
 
     def ask(self, db, chat, body, config, emit):
-        folder = self.folder(chat["session"])
+        folder = None if self.peer else self.folder(chat["session"])
         blind = bool(chat["blind"])
         question = BLIND if blind else required(body.get("question"), 2400)
+        if self.peer and blind:
+            raise ValueError("接入端仅支持本机问答")
         if blind and (not (folder / "report.json").is_file() or self.live(folder.name)):
             raise ValueError("独立评测需等待完整采集结束")
-        if not self.index or self.index.folder != folder or blind:
+        if self.peer:
+            self.index = PeerMeasurements(self.peer, chat["session"])
+        elif not self.index or self.index.folder != folder or blind:
             self.index = Measurements(folder)
         def live():
-            return not blind and self.live(folder.name)
+            return not self.peer and not blind and self.live(folder.name)
         def plan(target, kind, peer):
             if not re.search("修复|调整|调低|降低|限制|repair", question, re.I):
                 raise ValueError("需要用户明确提出修复")
@@ -168,9 +174,11 @@ class Workspace:
             preview = propose(db, chat["id"], target, kind, peer)
             return {k: preview[k] for k in ("program", "kind", "before", "after", "goal", "impact", "preview")}
         profile = {} if blind else self.profile(db)
-        messages = [] if blind else recall(db, chat, profile)
+        messages = [] if blind else recall(db, chat, profile, isolated=bool(self.peer))
         repairs = [] if blind else action_results(db, chat)
         report = analyze(self.index, config, question, messages, live, plan, emit, blind, repairs)
+        if self.peer:
+            self.index.check_access()
         report["device_profile"] = profile
         now = int(time.time())
         summary = (chat["summary"] + "\n" + question[:100] + " " + report["text"][:230])[-1000:]
@@ -180,16 +188,26 @@ class Workspace:
                               (chat["id"], question, encode(report), now)).lastrowid
             db.execute("UPDATE chats SET summary=?, title=?, updated=? WHERE id=?",
                        (summary, title, now, chat["id"]))
-        return {"turn": turn, "chat": chat["id"]}
+        return {"turn": turn, "chat": chat["id"], "tokens": report.get("tokens")}
 
-    def handle(self, db, op, data, config, emit):
+    def handle(self, db, op, data, config, emit, access=None):
         chat_id = data.get("chat")
         chat = db.execute("SELECT * FROM chats WHERE id=?", (chat_id,)).fetchone()
+        if self.peer:
+            allowed = {s["name"] for s in access["sessions"]}
+            if op == "new":
+                if data.get("session") not in allowed or data.get("blind"):
+                    raise PermissionError("请选择获准的本机实机采集")
+            elif op not in {"history", "memory"} and (not chat or chat["session"] not in allowed):
+                raise PermissionError("无法访问该会话")
         if op == "history":
-            return {"chats": history(db), "sessions": list_sessions(self.dashboard),
+            chats = history(db)
+            if self.peer:
+                chats = [c for c in chats if c["session"] in allowed]
+            return {"chats": chats, "sessions": access["sessions"] if self.peer else list_sessions(self.dashboard),
                     "notes": [dict(r) for r in db.execute("SELECT * FROM notes ORDER BY id DESC")]}
         if op == "new":
-            name = self.folder(data.get("session")).name
+            name = data["session"] if self.peer else self.folder(data.get("session")).name
             blind = data.get("blind") is True
             new_id = uuid.uuid4().hex
             with db:
@@ -255,20 +273,23 @@ class Workspace:
 
 
 class Assistant:
-    def __init__(self, root):
+    def __init__(self, root, peer=None):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.root = root
-        self.models = Models(root / "model.json")
+        self.peer = peer
+        self.audit = Audit(root) if peer else None
+        self.models = Models(root / "model.json", inherit=not peer)
         self.workspaces = {}
         self.lock = Lock()
 
     def route(self, handler, url, write):
         op = url.path.removeprefix("/api/agent/")
-        query = {k: v[0] for k, v in parse_qs(url.query).items()}
-        device = query.get("device", "local")
-        dashboard = handler.selected(url.query)
-        if dashboard is None:
+        query = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=bool(self.peer)).items()}
+        device = "self" if self.peer else query.get("device", "local")
+        dashboard = None if self.peer else handler.selected(url.query)
+        if not self.peer and dashboard is None:
             return
+        access, session, tokens, ok = None, None, None, False
         streaming = False
         def emit(event, payload):
             try:
@@ -280,22 +301,48 @@ class Assistant:
         try:
             reads = {"history", "detail", "evidence", "report", "compare", "config"}
             writes = {"new", "rename", "delete", "memory", "chat", "plan", "repair", "rollback", "config", "test"}
+            if self.peer:
+                reads = {"history", "detail", "evidence", "report", "config", "usage"}
+                writes = {"new", "rename", "delete", "memory", "chat", "config", "test"}
+                if op not in (writes if write else reads):
+                    raise PermissionError("接入端仅允许本机诊断问答")
+                access = self.peer({})
+                if op == "report" and not access["export"]:
+                    raise PermissionError("主机未授权导出")
             if op not in (writes if write else reads):
                 raise ValueError("未知操作")
             data = handler.read_json(20000) if write else query
+            if self.peer:
+                fields = {"new": {"session", "blind"}, "chat": {"chat", "question"},
+                          "detail": {"chat"}, "evidence": {"chat", "turn"}, "report": {"chat", "turn"},
+                          "rename": {"chat", "title"}, "delete": {"chat"}, "memory": {"text", "remove"}}
+                model_fields = {"base", "model", "key", "clear", "stream", "tools", "thinking"}
+                allowed = model_fields if write and op in ("config", "test") else fields.get(op, set())
+                if set(data) - allowed or (write and url.query):
+                    raise PermissionError("接入端不能指定其他设备或数据源")
+                if op == "usage":
+                    handler.json(200, self.audit.summary(device))
+                    return
             if op in ("test", "config"):
                 result = self.models.configure(data, op == "config") if write else self.models.public()
+                ok = True
                 handler.json(200, result)
                 return
             with self.lock:
                 if device not in self.workspaces:
-                    self.workspaces[device] = Workspace(self.root / (device + ".db"), dashboard, device == "local")
+                    self.workspaces[device] = Workspace(self.root / (device + ".db"), dashboard, device == "local", self.peer)
                 workspace = self.workspaces[device]
-                if device != "local":
+                if not self.peer and device != "local":
                     workspace.kernel = handler.server.devices.records[device].get("kernel", "")
             if write and not workspace.lock.acquire(blocking=False):
                 raise ValueError("该设备仍在处理上一项操作，请稍后重试")
             try:
+                if self.peer and op == "chat":
+                    with closing(workspace.connect()) as db:
+                        found = db.execute("SELECT session FROM chats WHERE id=?", (data.get("chat"),)).fetchone()
+                        if not found or found[0] not in {item["name"] for item in access["sessions"]}:
+                            raise PermissionError("会话不可用")
+                        session = found[0]
                 if op == "chat":
                     handler.send_response(200)
                     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -307,7 +354,18 @@ class Assistant:
                     streaming = True
                     emit("step", "正在读取原始测量")
                 with closing(workspace.connect()) as db:
-                    result = workspace.handle(db, op, data, self.models.current, emit)
+                    result = workspace.handle(db, op, data, self.models.current, emit, access)
+                    if self.peer:
+                        if op == "history":
+                            result["export"] = access["export"]
+                        if op == "chat":
+                            tokens = result.get("tokens")
+                        if op == "new":
+                            session = data["session"]
+                        elif data.get("chat"):
+                            item = db.execute("SELECT session FROM chats WHERE id=?", (data["chat"],)).fetchone()
+                            session = item[0] if item else None
+                    ok = True
                 if streaming:
                     emit("done", result)
                 else:
@@ -315,9 +373,19 @@ class Assistant:
             finally:
                 if write:
                     workspace.lock.release()
+        except PermissionError:
+            if streaming:
+                emit("error", "当前会话未授权或授权已变更")
+            else:
+                handler.json(403, {"error": "当前设备、会话或操作未获授权"})
         except (ValueError, KeyError, AttributeError, TypeError, RecursionError, sqlite3.Error, OSError, OverflowError) as exc:
             error = str(exc) if type(exc) is ValueError else "操作失败，请检查参数、采集文件和服务配置"
             if streaming:
                 emit("error", error)
             else:
                 handler.json(400, {"error": error})
+
+        finally:
+            if self.peer and (write or op in {"report", "detail", "evidence"}):
+                safe_op = op if op in reads | writes else "denied"
+                self.audit.add(device, safe_op, ok, session, tokens)

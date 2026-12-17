@@ -17,10 +17,10 @@ def encode(value):
 
 
 class Models:
-    def __init__(self, path):
+    def __init__(self, path, *, inherit=True):
         self.lock = threading.Lock()
         self.path = path
-        base, model, key = _config()
+        base, model, key = _config() if inherit else (DEFAULT_BASE, "", "")
         self.current = dict(base=base if model else DEFAULT_BASE, model=model or "qwen-plus",
                             key=key if model else "", stream=True, tools=True, thinking="auto")
         if path.is_file():

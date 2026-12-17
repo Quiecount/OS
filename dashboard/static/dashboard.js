@@ -66,6 +66,7 @@ const fields = {
 const byId = (id) => document.getElementById(id);
 const readOnly = document.body.dataset.viewer === "true";
 let viewerAnalysis = null;
+let selfAgent = null;
 let viewerError = "";
 if (readOnly) {
   const key = new URLSearchParams(location.hash.slice(1)).get("view");
@@ -428,6 +429,55 @@ function renderLive(device) {
   byId("live-alerts").hidden = !latest || view === "alerts";
 }
 
+const accessDialog = byId("agent-access");
+const accessFields = ["enabled", "history", "export"];
+let accessDevice;
+async function requestAccess(device, policy) {
+  const response = await fetch("/api/agent-access", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({device, policy})});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+function showAccess(result) {
+  for (const key of accessFields) byId("access-" + key).checked = result.policy[key];
+  byId("access-enabled").onchange();
+  const titles = {grant:"更新授权", revoke:"关闭问答", access:"校验问答权限", snapshot:"读取测量", query:"查询原始证据"};
+  const audit = result.audit.recent.map(item => el("p", new Date(item.at * 1000).toLocaleString("zh-CN")
+    + " · " + titles[item.op] + (item.ok ? "" : " · 拒绝") + (item.session ? " · " + item.session.slice(-8) : "")));
+  byId("access-audit").replaceChildren(...(audit.length ? audit : [el("p", "暂无记录")]));
+}
+byId("access-enabled").onchange = () => {
+  for (const key of ["history", "export"]) byId("access-" + key).disabled = !byId("access-enabled").checked;
+};
+byId("access-close").onclick = () => accessDialog.close();
+async function manageAccess(device) {
+  accessDevice = device.id;
+  byId("access-title").textContent = device.name + " · 接入端权限";
+  byId("access-result").textContent = "";
+  try {
+    const result = await requestAccess(device.id);
+    if (accessDevice !== device.id || view !== "devices") return;
+    showAccess(result);
+    accessDialog.showModal();
+  } catch (error) { actionError = error.message; render(); }
+}
+byId("access-form").onsubmit = async event => {
+  event.preventDefault();
+  const id = accessDevice;
+  const policy = Object.fromEntries(accessFields.map(key => [key, byId("access-" + key).checked]));
+  byId("access-save").disabled = true;
+  try {
+    const result = await requestAccess(id, policy);
+    if (id === accessDevice) {
+      showAccess(result);
+      byId("access-result").textContent = "权限已保存，接入端将在下次同步时更新。";
+    }
+    refresh();
+  } catch (error) { byId("access-result").textContent = error.message; }
+  finally { byId("access-save").disabled = false; }
+};
+
 function renderDevices() {
   for (const id of picked) if (!devices.some(d => d.id === id)) picked.delete(id);
   byId("show-enroll").hidden = !agentAddress;
@@ -465,6 +515,13 @@ function renderDevices() {
     link.href = "#device/" + device.id;
     link.setAttribute("aria-label", "查看 " + device.name + " 的诊断");
     action.append(link);
+    if (device.id !== "local") {
+      const permissions = el("button", "权限设置 · " + (device.agent?.enabled ? "已授权" : "只读"), "text-action agent-permission");
+      permissions.dataset.enabled = String(Boolean(device.agent?.enabled));
+      permissions.setAttribute("aria-label", device.name + " 接入端权限设置");
+      permissions.onclick = () => manageAccess(device);
+      action.append(permissions);
+    }
     const status = el("td", capture);
     if (device.detection && !device.queued) {
       status.append(el("small", liveMessage(device.detection, device.capture_status, false),
@@ -484,6 +541,12 @@ function renderDevices() {
 }
 
 function render() {
+  if (readOnly) {
+    if (view === "assistant" && !selfAgent?.enabled) view = "overview";
+    document.body.toggleAttribute("data-self-agent", Boolean(selfAgent?.enabled));
+    byId("viewer-role").textContent = selfAgent?.enabled ? "本机诊断 · 已授权问答" : "本机诊断 · 只读";
+    byId("viewer-toolbar").hidden = view === "assistant";
+  }
   if (activeDevice) {
     const suffix = ["assistant", "compare", "ai-root"].includes(view) ? "/" + view : "";
     const anchor = "#device/" + activeDevice + suffix;
@@ -494,7 +557,7 @@ function render() {
   for (const key of ["devices", "overview", "alerts", "rootcause", "report", "ai-root", "assistant", "compare"]) {
     byId("view-" + key).hidden = view !== key;
   }
-  if (!readOnly) assistantView.update(view, activeDevice, state);
+  assistantView.update(view, activeDevice, state, selfAgent);
   byId("diagnostic-nav").hidden = view === "devices";
   byId("device-context").hidden = view === "devices";
   if (view === "devices") byId("device-nav").setAttribute("aria-current", "page");
@@ -504,7 +567,9 @@ function render() {
     byId("page-caption").textContent = scope === "all" ? "查看六个核心场景的异常、指标与根因证据" : sceneInfo[scope].caption;
   } else {
     byId("page-title").textContent = viewTitles[view][0];
-    byId("page-caption").textContent = viewTitles[view][1];
+    byId("page-caption").textContent = readOnly && view === "assistant"
+      ? "仅查询本机实机采集 · 使用你配置的模型 · 提供排查与修复建议，不执行系统操作"
+      : viewTitles[view][1];
   }
   for (const button of byId("scene-nav").children) {
     if (view === "overview" && button.dataset.scene === scope) button.setAttribute("aria-current", "page");
@@ -1373,6 +1438,7 @@ async function syncViewer(request) {
     }
     devices = [{id: "self", name: data.name, online: data.online, ready: data.ready, queued: !select.value && data.queued}];
     state = data.state;
+    selfAgent = data.agent;
     viewerAnalysis = data.analysis;
     online = true;
     viewerError = "";
@@ -1381,6 +1447,7 @@ async function syncViewer(request) {
   } catch (error) {
     if (request !== statusRequest) return;
     online = false;
+    selfAgent = null;
     viewerError = error.message || "无法同步主机采集结果";
     byId("sync-note").textContent = "同步暂停，正在重试。页面保留上次收到的数据。";
   }
