@@ -1,6 +1,6 @@
 """Capture six collector streams and pass each to the upstream report CLI."""
 from collections import Counter, deque
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, closing, nullcontext
 from datetime import datetime, timezone
 import json
 from hashlib import sha256
@@ -41,7 +41,8 @@ GRAPH_FIELDS = {
 HEALTH_FIELDS = ("tracking_failures", "ringbuf_dropped", "aggregation_dropped",
                  "aio_unmatched", "aio_unreadable", "aio_oversize_batches")
 MAX_RECORD = 256 * 1024
-GRAPH_WINDOWS = 40
+SAMPLE_MS = 500
+GRAPH_WINDOWS = 40_000 // SAMPLE_MS
 VISIBLE_ALERTS = 60
 LIVE_INTERVAL = 2
 LIVE_SECONDS = 30
@@ -120,6 +121,74 @@ def engine_report(path, baseline, timeout):
         command.extend(("--baseline", str(baseline)))
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=True)
     return {**json.loads(result.stdout), "source": "engine"}
+
+
+# 固定文件格式，场景顺序与 LOADERS 的迭代顺序无关。
+SCENE_TAG = {"syscall": b"s", "cpu": b"c", "io": b"i", "mem": b"m", "lock": b"l", "net": b"n"}
+
+
+class EventFiles:
+    """本机按场景依次读；交错上传/导入按每行一字节的顺序索引还原。"""
+    def __init__(self, folder):
+        self.combined = folder / "events.jsonl"
+        self.order = folder / "events.order"
+        self.parts = {SCENE_TAG[k][0]: folder / (k + ".jsonl") for k in LOADERS
+                      if (folder / (k + ".jsonl")).is_file()}
+
+    def size(self):
+        try:
+            return self.combined.stat().st_size
+        except FileNotFoundError:
+            return sum(path.stat().st_size for path in self.parts.values())
+
+    def lines(self):
+        try:
+            source = self.combined.open("rb")
+        except FileNotFoundError:
+            source = None
+        if source is not None:
+            with source:
+                yield from source
+        elif self.order.exists():
+            with ExitStack() as stack:
+                order = stack.enter_context(self.order.open("rb"))
+                streams = {tag: stack.enter_context(path.open("rb")) for tag, path in self.parts.items()}
+                while tags := order.read(65536):
+                    for tag in tags:
+                        if tag not in streams or not (line := streams[tag].readline(MAX_RECORD + 1)):
+                            raise ValueError("事件索引与分场景记录不一致")
+                        yield line
+                if any(f.read(1) for f in streams.values()):
+                    raise ValueError("事件索引缺少记录")
+        else:
+            for path in self.parts.values():
+                with path.open("rb") as stream:
+                    yield from stream
+
+    def compact_upload(self):
+        # 仅在远程会话已保存后调用。失败时仍以原始上传日志为准。
+        temp = self.order.with_suffix(".tmp")
+        with ExitStack() as stack:
+            streams = {tag: stack.enter_context(path.open("rb")) for tag, path in self.parts.items()}
+            index = stack.enter_context(temp.open("wb"))
+            for line in self.lines():
+                tag = SCENE_TAG[stream_scene(parse_row(line))]
+                if streams[tag[0]].readline(MAX_RECORD + 1) != line:
+                    raise ValueError("上传日志与场景记录不一致")
+                index.write(tag)
+            if any(f.read(1) for f in streams.values()):
+                raise ValueError("上传日志缺少记录")
+        temp.replace(self.order)
+        self.combined.unlink()
+
+
+def upload_lines(source, length):
+    while length:
+        line = source.readline(min(length, MAX_RECORD + 1))
+        if not line or len(line) > MAX_RECORD:
+            raise ValueError("请求内容不完整或单条记录过长")
+        length -= len(line)
+        yield line
 
 
 class Session:
@@ -223,6 +292,9 @@ class Session:
     def scene_path(self, scene):
         return self.folder / (scene + ".jsonl")
 
+    def has_events(self):
+        return self.events_path.is_file() or any(self.scene_path(k).is_file() for k in LOADERS)
+
     def add(self, row):
         scene = stream_scene(row)
         if scene not in LOADERS:
@@ -254,9 +326,9 @@ class Session:
         if isinstance(end, str):
             key = (0, end)
         elif tick is not None:
-            second = tick // 1_000_000_000
-            self.first_tick[scene] = min(second, self.first_tick.get(scene, second))
-            key = (1, second)
+            bucket = tick // (SAMPLE_MS * 1_000_000)
+            self.first_tick[scene] = min(bucket, self.first_tick.get(scene, bucket))
+            key = (1, bucket)
         else:
             return
         series = self.windows[scene]
@@ -293,9 +365,9 @@ class Session:
                     if kind == 0:
                         timeline.append({"time": value, **point})
                     else:
-                        relative = value - self.first_tick[scene]
-                        timeline.append({"label": f"+{relative}s", **point})
-                scenes[scene] = {"events": self.counts[scene], "alerts": self.alert_counts[scene],
+                        relative = (value - self.first_tick[scene]) * SAMPLE_MS / 1000
+                        timeline.append({"label": f"+{relative:g}s", **point})
+                scenes[scene] = {"bucket_ms": SAMPLE_MS, "events": self.counts[scene], "alerts": self.alert_counts[scene],
                                  "incomplete": scene in self.incomplete, "timeline": timeline}
             return {
                 "status": self.status, "mode": self.mode, "scene": self.scene, "archive": self.archive,
@@ -303,7 +375,7 @@ class Session:
                 "events": sum(self.counts.values()), "read_errors": self.read_errors,
                 "detection": self.detection(),
                 "baseline_active": self.baseline is not None, "session": self.folder.name,
-                "download_ready": self.status in {"complete", "failed"} and self.events_path.is_file(),
+                "download_ready": self.status in {"complete", "failed"} and self.has_events(),
                 "report_ready": self.status in {"complete", "failed"} and self.report_path.is_file(),
                 "diagnosis_status": self.diagnosis_status,
                 "diagnosis_revision": self.diagnosis_revision,
@@ -397,8 +469,8 @@ class Dashboard:
             if session is None or identifier != session.folder.name:
                 raise RuntimeError("当前会话已变更。刷新后查看新会话")
             with session.lock:
-                input_path = session.events_path if independent else session.report_path
-                if session.status not in {"complete", "failed"} or not input_path.is_file():
+                ready = session.has_events() if independent else session.report_path.is_file()
+                if session.status not in {"complete", "failed"} or not ready:
                     raise RuntimeError("请等待会话采集与处理完成")
                 status = session.independent_status if independent else session.diagnosis_status
                 if status == "running":
@@ -455,6 +527,8 @@ class Dashboard:
     def collect(self, session, scene, duration, sink=None):
         loader = ROOT / "build" / LOADERS[scene]
         command = ["stdbuf", "-oL", str(loader), "--duration", str(duration)]
+        if scene in {"syscall", "cpu", "mem"}:
+            command.extend(["--interval-ms", str(SAMPLE_MS)])
         log = session.folder / (scene + ".log")
         last_position = 0
         try:
@@ -564,20 +638,13 @@ class Dashboard:
             worker.start()
         for worker in workers:
             worker.join()
-        self.finish(session, scenes, merge=True)
+        self.finish(session, scenes)
 
-    def finish(self, session, scenes, merge=False):
+    def finish(self, session, scenes):
         session.live_done.set()
         with session.lock:
             session.status = "analyzing"
         try:
-            if merge:
-                with session.events_path.open("wb") as output:
-                    for scene in scenes:
-                        source = session.scene_path(scene)
-                        if source.is_file():
-                            with source.open("rb") as stream:
-                                shutil.copyfileobj(stream, output)
             problems = {**session.problems, **session.build_reports()}
             error = "\n".join(f"{scene} · {reason.strip()}" for scene, reason in problems.items())
         except (ValueError, OSError) as failure:
@@ -596,20 +663,27 @@ class Dashboard:
                         self.session.stop_requested.set()
 
     def replay(self, source, length):
+        return self.replay_lines(upload_lines(source, length))
+
+    def replay_lines(self, lines, reuse=None):
         with self.lock:
             self.require_idle()
             session = Session(self.folder(), "replay", "all", self.baseline)
             try:
                 with ExitStack() as context:
-                    output = context.enter_context(session.events_path.open("wb"))
+                    order_path = session.folder / "events.order"
+                    if reuse:
+                        # 仅复用已完成、只读的分场景文件。分析结果始终写入新目录。
+                        for path in reuse.parts.values():
+                            (session.folder / path.name).hardlink_to(path)
+                        if reuse.order.is_file():
+                            order_path.hardlink_to(reuse.order)
+                    else:
+                        order = context.enter_context(order_path.open("wb"))
                     targets = {}
-                    number = 0
-                    while length:
-                        line = source.readline(min(length, MAX_RECORD + 1))
-                        if not line or len(line) > MAX_RECORD:
-                            raise ValueError("请求内容不完整或单条记录过长")
-                        length -= len(line)
-                        number += 1
+                    for number, line in enumerate(lines, 1):
+                        if len(line) > MAX_RECORD:
+                            raise ValueError("单条记录过长")
                         if not line.strip():
                             continue
                         try:
@@ -630,11 +704,13 @@ class Dashboard:
                             session.scene = scene
                         elif session.archive:
                             raise ValueError("不能混入实机记录")
-                        if scene not in targets:
-                            targets[scene] = context.enter_context(session.scene_path(scene).open("wb"))
-                        record = line.rstrip(b"\r\n") + b"\n"
-                        targets[scene].write(record)
-                        output.write(record)
+                        if reuse:
+                            targets[scene] = None
+                        else:
+                            if scene not in targets:
+                                targets[scene] = context.enter_context(session.scene_path(scene).open("wb"))
+                            targets[scene].write(line.rstrip(b"\r\n") + b"\n")
+                            order.write(SCENE_TAG[scene])
                         session.add(row)
                 if not targets:
                     raise ValueError("记录中没有六个场景的数据")
@@ -654,11 +730,17 @@ class Dashboard:
         """按会话名回放历史采集（场景页「历史诊断」点击载入）。"""
         if not name.startswith("session-") or not name[8:].replace("_", "").isalnum():
             raise ValueError("无效会话名")
-        source = self.output / name / "events.jsonl"
-        if not source.is_file():
-            raise ValueError("会话记录不存在")
-        with source.open("rb") as stream:
-            self.replay(stream, source.stat().st_size)
+        folder = self.output / name
+        files = EventFiles(folder)
+        if folder.is_symlink() or any(p.is_symlink() for p in (files.combined, files.order, *files.parts.values())):
+            raise ValueError("无效会话路径")
+        reuse = None
+        if not files.combined.is_file():
+            if not files.parts or not (folder / "report.json").is_file():
+                raise ValueError("会话记录不存在或尚未完成")
+            reuse = files
+        with closing(files.lines()) as lines:
+            self.replay_lines(lines, reuse)
 
     def history(self):
         """历史会话清单：每个会话各场景的异常摘要（场景页「历史诊断」数据源）。"""
@@ -704,9 +786,11 @@ class Dashboard:
         with self.lock:
             session = self.session
             if session and session.status in {"complete", "failed"}:
-                path = session.report_path if kind == "report" else session.events_path
-                if path.is_file():
-                    return path
+                if kind == "events" and session.has_events():
+                    files = EventFiles(session.folder)
+                    return files.size(), files.lines()
+                if kind == "report" and session.report_path.is_file():
+                    return session.report_path.stat().st_size, session.report_path.open("rb")
         return None
 
 

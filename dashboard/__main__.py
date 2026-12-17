@@ -4,7 +4,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-import shutil
+from contextlib import closing
 import ssl
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
@@ -139,15 +139,23 @@ class Handler(BaseHTTPRequestHandler):
             is_report = path == "/api/report"
             capture = dashboard.download("report" if is_report else "events")
             if capture:
+                size, records = capture
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/json" if is_report else "application/x-ndjson")
-                self.send_header("Content-Length", str(capture.stat().st_size))
+                self.send_header("Content-Length", str(size))
                 filename = "osmedic-report.json" if is_report else "osmedic-events.jsonl"
                 self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                with capture.open("rb") as stream:
-                    shutil.copyfileobj(stream, self.wfile)
+                with closing(records):
+                    chunk = bytearray()
+                    for line in records:
+                        chunk.extend(line)
+                        if len(chunk) >= 65536:
+                            self.wfile.write(chunk)
+                            chunk.clear()
+                    if chunk:
+                        self.wfile.write(chunk)
             else:
                 self.json(HTTPStatus.NOT_FOUND, {"error": "当前没有可导出的记录"})
         else:

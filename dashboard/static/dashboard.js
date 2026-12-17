@@ -705,7 +705,28 @@ function initCharts() {
     const note = el("p", undefined);
     note.id = "chart-note-" + key;
     headingText.append(note);
-    heading.append(headingText);
+    const zoom = el("select");
+    zoom.id = "zoom-" + key;
+    zoom.setAttribute("aria-label", config.name + "时间范围");
+    for (const sec of [0, 20, 10, 5, 2]) {
+      zoom.add(new Option(sec ? sec + " 秒" : "全部窗口", sec));
+    }
+    const pan = el("input", undefined, "chart-pan");
+    pan.id = "pan-" + key;
+    pan.type = "range";
+    pan.title = "拖动查看早先窗口，滑至最右跟随最新数据";
+    pan.hidden = true;
+    pan.setAttribute("aria-label", config.name + "时间轴位置，最右跟随最新数据");
+    zoom.addEventListener("change", () => {
+      delete pan.dataset.end;
+      drawSceneChart(key);
+    });
+    pan.addEventListener("input", () => {
+      if (pan.value === pan.max) delete pan.dataset.end;
+      else pan.dataset.end = String(Number(pan.dataset.firstEnd) + pan.valueAsNumber);
+      drawSceneChart(key);
+    });
+    heading.append(headingText, zoom);
     const wrap = el("div", undefined, "chart-wrap");
     const canvas = el("canvas");
     canvas.id = "chart-" + key;
@@ -715,7 +736,7 @@ function initCharts() {
     wrap.append(canvas, empty);
     const legend = el("div", undefined, "legend panel-inset");
     legend.id = "legend-" + key;
-    panel.append(heading, wrap, legend);
+    panel.append(heading, wrap, pan, legend);
     grid.append(panel);
   }
 }
@@ -733,10 +754,44 @@ function renderChart() {
   }
 }
 
+// 历史快照使用 +Ns，定时探针使用 ISO 时间。按真实时间定位，缩放不插值。
+function chartWindow(scene, rows) {
+  const zoom = byId("zoom-" + scene);
+  const pan = byId("pan-" + scene);
+  const session = activeDevice + "/" + state.session;
+  if (pan.dataset.session !== session) {
+    pan.dataset.session = session;
+    delete pan.dataset.end;
+    zoom.value = "0";
+  }
+  const times = rows.map(row => row.time ? Date.parse(row.time) : parseFloat(row.label) * 1000);
+  const valid = times.every((t, i) => Number.isFinite(t) && (!i || t > times[i - 1]));
+  zoom.disabled = !valid || rows.length < 2;
+  pan.hidden = true;
+  if (zoom.disabled) return {data: rows, offsets: rows.map((_, i) => i), span: rows.length - 1};
+  const first = times[0], last = times.at(-1);
+  const span = Math.min(Number(zoom.value) * 1000 || last - first, last - first);
+  const end = Math.max(first + span, Math.min(last, Number(pan.dataset.end ?? last)));
+  pan.hidden = span >= last - first;
+  pan.dataset.firstEnd = String(first + span);
+  pan.max = String(last - first - span);
+  pan.value = String(end - first - span);
+  const start = end - span;
+  const lo = times.findIndex(t => t >= start);
+  const hi = times.findIndex(t => t > end);
+  const stop = hi < 0 ? rows.length : hi;
+  const label = t => rows[0].time ? clock(t) + "." + String(t % 1000).padStart(3, "0") : "+" + t / 1000 + "s";
+  const range = label(start) + " – " + label(end);
+  pan.setAttribute("aria-valuetext", range);
+  return {data: rows.slice(lo, stop), offsets: times.slice(lo, stop).map(t => t - start),
+          span, left: label(start), right: label(end), range};
+}
+
 function drawSceneChart(scene) {
   const canvas = byId("chart-" + scene);
   if (!canvas) return;
-  const data = state.scenes[scene]?.timeline || [];
+  const view = chartWindow(scene, state.scenes[scene]?.timeline || []);
+  const {data, offsets, span} = view;
   const config = sceneInfo[scene];
   const definitions = scene === "io" ? [
     ["service", "下发到完成", "#287653"],
@@ -760,13 +815,20 @@ function drawSceneChart(scene) {
   canvas.height = height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-  byId("chart-empty-" + scene).hidden = Boolean(series.length);
-  if (!series.length) return;
+  if (!byId("pan-" + scene).hidden) {
+    byId("chart-note-" + scene).textContent += " · 拖动时间轴，最右跟随最新";
+  }
+  const empty = byId("chart-empty-" + scene);
+  empty.hidden = Boolean(series.length);
+  empty.textContent = view.range ? view.range + " · 此区间无测量记录" : "等待采集记录。";
+  if (!series.length) {
+    canvas.setAttribute("aria-label", empty.textContent);
+    return;
+  }
   const plot = { left: 52, top: 12, right: width - 15, bottom: height - 23 };
   const max = Math.max(...data.flatMap((row) => series.map(([key]) => (row[key] || 0) / config.divisor)), 0.001);
   const y = (value) => plot.bottom - (value / max) * (plot.bottom - plot.top);
-  const x = (i) => data.length === 1 ? (plot.left + plot.right) / 2
-    : plot.left + i * (plot.right - plot.left) / (data.length - 1);
+  const x = i => plot.left + (span ? offsets[i] / span : 0.5) * (plot.right - plot.left);
   ctx.font = "11px monospace";
   ctx.textAlign = "right";
   for (let n = 0; n <= 4; n += 1) {
@@ -786,7 +848,8 @@ function drawSceneChart(scene) {
     data.forEach((item, i) => {
       if (!Number.isFinite(item[key])) { connected = false; return; }
       const py = y(item[key] / config.divisor);
-      if (connected) ctx.lineTo(x(i), py);
+      const gap = item.label && offsets[i] - offsets[i - 1] > (state.scenes[scene].bucket_ms || 1000);
+      if (connected && !gap) ctx.lineTo(x(i), py);
       else ctx.moveTo(x(i), py);
       connected = true;
     });
@@ -799,16 +862,16 @@ function drawSceneChart(scene) {
   }
   ctx.fillStyle = "#587166";
   ctx.textAlign = "left";
-  ctx.fillText(data[0].label || clock(data[0].time), plot.left, height - 5);
-  if (data.length > 1) {
+  ctx.fillText(view.left || data[0].label || clock(data[0].time), plot.left, height - 5);
+  if (view.right || data.length > 1) {
     ctx.textAlign = "right";
-    ctx.fillText(data[data.length - 1].label || clock(data[data.length - 1].time), plot.right, height - 5);
+    ctx.fillText(view.right || data[data.length - 1].label || clock(data[data.length - 1].time), plot.right, height - 5);
   }
   const description = series.map(([key, name]) => {
     const last = data.filter((row) => Number.isFinite(row[key])).at(-1);
     return name + " " + number.format(last[key] / config.divisor) + " " + config.unit;
   }).join("，");
-  canvas.setAttribute("aria-label", config.name + "最近窗口。" + description);
+  canvas.setAttribute("aria-label", config.name + " " + (view.range || "当前窗口") + "。" + description);
 }
 
 // 总览三件套（自 web 观测台并入）：严重度/场景环状图 + 最新告警
@@ -1465,6 +1528,6 @@ byId("page-title").tabIndex = -1;
 routeDevice();
 async function poll() {
   await refresh();
-  setTimeout(poll, 1300);
+  setTimeout(poll, state.status === "running" && (activeDevice || readOnly) ? 500 : 1300);
 }
 poll();

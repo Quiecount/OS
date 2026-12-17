@@ -241,6 +241,7 @@ int main(int argc, char **argv)
     static const struct option options[] = {
         {"output", required_argument, NULL, 'o'},
         {"interval", required_argument, NULL, 'i'},
+        {"interval-ms", required_argument, NULL, 'I'},
         {"duration", required_argument, NULL, 'd'},
         {"top", required_argument, NULL, 't'},
         {"baseline-rate", required_argument, NULL, 'b'},
@@ -254,7 +255,7 @@ int main(int argc, char **argv)
         {0, 0, 0, 0},
     };
     const char *path = "-";
-    unsigned int interval = 1, duration = 0, top = 10;
+    unsigned int interval_ms = 1000, duration = 0, top = 10;
     double baseline_rate = 1000, min_rate = 1000;
     struct syscall_hotspot_bpf *skel = NULL;
     FILE *out = stdout;
@@ -266,7 +267,14 @@ int main(int argc, char **argv)
         char *endptr;
         switch (opt) {
         case 'o': path = optarg; break;
-        case 'i': if (parse_positive(optarg, &interval)) return 2; break;
+        case 'i':
+            if (parse_positive(optarg, &interval_ms)) return 2;
+            interval_ms *= 1000;
+            break;
+        case 'I':
+            if (parse_positive(optarg, &interval_ms) ||
+                (interval_ms != 500 && interval_ms != 1000)) return 2;
+            break;
         case 'd': if (strcmp(optarg, "0") && parse_positive(optarg, &duration)) return 2; break;
         case 't': if (parse_positive(optarg, &top)) return 2; break;
         case 'b':
@@ -284,7 +292,7 @@ int main(int argc, char **argv)
         case 'S': shared_stats = 1; break;
         case 'C': cached_exit_identity = 1; break;
         case 'h':
-            fputs("syscall_hotspot [-o FILE|-] [-i SEC] [-d SEC] [-t TOP] [--baseline-rate CALLS/S] [--min-rate CALLS/S] [--slow-us US] [--slow-min-samples N] [--histogram] [--shared-stats] [--cached-exit (experimental)]\n", stderr);
+            fputs("syscall_hotspot [-o FILE|-] [-i SEC | --interval-ms 500|1000] [-d SEC] [-t TOP] [--baseline-rate CALLS/S] [--min-rate CALLS/S] [--slow-us US] [--slow-min-samples N] [--histogram] [--shared-stats] [--cached-exit (experimental)]\n", stderr);
             return 0;
         default: return 2;
         }
@@ -311,12 +319,12 @@ int main(int argc, char **argv)
         fputs("无法加载或挂载 syscall raw tracepoint（需要 root 和内核 BTF）。\n", stderr);
         goto done;
     }
-    fprintf(stderr, "syscall_hotspot 已启动；每 %u 秒汇总，基线 %.0f 次/秒。\n", interval, baseline_rate);
+    fprintf(stderr, "syscall_hotspot 已启动；每 %u 毫秒汇总，基线 %.0f 次/秒。\n", interval_ms, baseline_rate);
     begin = last = monitor_now_ns(CLOCK_MONOTONIC);
     monitor_timestamp(start, sizeof(start));
     while (!monitor_stop) {
         uint64_t now;
-        monitor_wait_until(last + (uint64_t)interval * 1000000000ULL);
+        monitor_wait_until(last + (uint64_t)interval_ms * 1000000ULL);
         now = monitor_now_ns(CLOCK_MONOTONIC);
         if (now <= last) break;
         monitor_timestamp(end, sizeof(end));

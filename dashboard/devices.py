@@ -12,7 +12,7 @@ import shutil
 from threading import Lock, Thread
 from time import monotonic, time
 
-from .capture import Dashboard, LOADERS, MAX_RECORD, Session, parse_row, stream_scene
+from .capture import Dashboard, EventFiles, LOADERS, MAX_RECORD, Session, parse_row, stream_scene
 
 
 ONLINE_FOR = 30
@@ -101,8 +101,8 @@ class RemoteDashboard(Dashboard):
         self.session = session
         self.complete("中心服务在采集期间重启，已保留收到的记录")
 
-    def replay(self, source, length):
-        session = super().replay(source, length)
+    def replay_lines(self, lines, reuse=None):
+        session = super().replay_lines(lines, reuse)
         write_private(session.folder / "state.json", session.snapshot())
 
     def history(self):
@@ -349,6 +349,17 @@ class RemoteDashboard(Dashboard):
             with session.lock:
                 session.status = "failed"
                 session.error = "已收到采集记录，但无法保存会话索引"
+            return
+        if session.status == "complete":
+            files = EventFiles(session.folder)
+            try:
+                files.compact_upload()
+            except (OSError, ValueError, KeyError):
+                # 保留原始日志供下载和恢复，避免误删唯一完整副本。
+                try:
+                    files.order.with_suffix(".tmp").unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 class Devices:
