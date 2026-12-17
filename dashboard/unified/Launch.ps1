@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 $ssh="$env:WINDIR\System32\OpenSSH\ssh.exe"
 $scp="$env:WINDIR\System32\OpenSSH\scp.exe"
-$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.4-1.x86_64.rpm'
+$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.5-1.x86_64.rpm'
 $hash=(Get-FileHash -LiteralPath $rpm -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($hash -ne (Get-Content -LiteralPath "$PSScriptRoot\runtime.sha256" -Raw).Trim()) { throw '安装包校验失败，请重新解压。' }
 $store=Join-Path $env:LOCALAPPDATA 'OSMedic\Launcher'
@@ -56,7 +56,7 @@ function Show-Setup {
     $title=Add-Field Label 'OSMedic   系统诊断' 28 20 530 40
     $title.Font=[Drawing.Font]::new('Microsoft YaHei UI',17,[Drawing.FontStyle]::Bold)
     $a=Add-Field RadioButton '主机端    管理设备与采集' 30 72 270 32
-    $b=Add-Field RadioButton '接入端    只查看本机' 316 72 260 32
+    $b=Add-Field RadioButton '接入端    本机诊断与问答' 316 72 260 32
     $fields=@{}
     $labels=@{}
     $y=122
@@ -174,7 +174,7 @@ try {
     }
     if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {throw "端口 $port 已占用。请检查原启动窗口。"}
     Write-Host '正在检查虚拟机。首次 SSH 连接请核对指纹后输入 yes。'
-    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.4-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
+    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.5-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
     if ($LASTEXITCODE) {throw '连接失败，请检查 SSH 设置及 openEuler x86_64 内核 BTF。'}
     $flag=@($check)[-1]
     $install=''
