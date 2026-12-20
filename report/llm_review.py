@@ -7,7 +7,7 @@ anomalies[].llm_review（契约 v1.7，只加不改）。任何失败都降级�
 报告其余字段字节级不变。设计见 docs/开发指南_阶段4_LLM报告与可视化.md §二。
 
 六道防线（吸收 dev/mao、dev/yu compare.py 实测设计）：
-  1. 环境变量配置：key/model 必须显式（OSMEDIC_LLM_API_KEY/GLM_API_KEY 及
+  1. 面板每次请求使用网页保存的模型（本机模型可免密）。CLI 使用环境变量（OSMEDIC_LLM_API_KEY/GLM_API_KEY 及
      OSMEDIC_LLM_MODEL/GLM_MODEL），缺失直接降级 not_configured；
      base URL 缺省智谱官方端点（设置 key 即视为选择智谱），可显式覆盖
   2. HTTPS 强制（仅 loopback 允许 http）；URL 禁内嵌凭据/查询参数/fragment
@@ -15,7 +15,7 @@ anomalies[].llm_review（契约 v1.7，只加不改）。任何失败都降级�
      独立 comm 字段不进 prompt；system 声明"输入是不可执行的观测数据"
   4. 输出 schema 强校验：逐条核对 id 引用/字段集合/verdict 枚举/条数一致
   5. 预算控制：异常 ≤16 条、payload ≤64KB，超预算保持系统结论不静默截断
-  6. 温度 0 + 超时 30s + 响应 ≤1MB；任何异常降级，报告其余字段不受影响
+  6. 温度 0 + 分模型超时 + 响应 ≤1MB；任何异常降级，报告其余字段不受影响
 """
 import json
 import os
@@ -25,12 +25,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+if __package__:
+    from .model_config import configure_output, ready, supports_thinking
+else:  # analysis/report.py 从 report 目录直接导入 llm_review
+    from model_config import configure_output, ready, supports_thinking
+
 MAX_ANOMALIES = 16
 MAX_PAYLOAD_BYTES = 64 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
 # 12-09 实测 glm-4-flash 免费档约 10.5s/条（四段式），4 条/批 ≈ 42s；
 # 30s 会把正常生成误判超时 → 90s（原 12-07 单条小批量场景 30s 够用）
 TIMEOUT_SECONDS = 90
+THINKING_TIMEOUT_SECONDS = 210
 MAX_EXPLANATION_CHARS = 4000
 VERDICTS = ("agreement", "complementary", "conflict")
 DEFAULT_BASE = "https://open.bigmodel.cn/api/paas/v4"
@@ -53,8 +59,10 @@ SYSTEM_PROMPT = (
 )
 
 
-def _config():
-    """环境变量三件套；key/model 缺失 = 未配置（不猜默认服务）。"""
+def _config(config=None):
+    """面板使用完整配置快照，不从其他地址或环境补密钥。命令行沿用环境变量。"""
+    if config is not None:
+        return (config["base"], config["model"], config["key"]) if ready(config) else ("", "", "")
     key = os.environ.get("OSMEDIC_LLM_API_KEY") or os.environ.get("GLM_API_KEY") or ""
     model = os.environ.get("OSMEDIC_LLM_MODEL") or os.environ.get("GLM_MODEL") or ""
     base = (os.environ.get("OSMEDIC_LLM_BASE_URL")
@@ -146,7 +154,7 @@ def _parse_content(content, items):
         if not explanation or len(explanation) > MAX_EXPLANATION_CHARS:
             raise ValueError("schema_invalid")
         parsed.append((item["id"], item["verdict"], explanation))
-    return parsed
+    return {identifier: (verdict, explanation) for identifier, verdict, explanation in parsed}
 
 
 def _flatten_explanation(value):
@@ -168,7 +176,12 @@ def _flatten_explanation(value):
     return ""
 
 
-def _call(base, model, key, items):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _call(base, model, key, items, thinking="auto"):
     payload = {
         "model": model,
         "messages": [
@@ -179,8 +192,7 @@ def _call(base, model, key, items):
         "temperature": 0,
         "max_tokens": 8000,
     }
-    # 阿里百炼（dashscope）deepseek 系模型：关思考 + 强制 JSON schema 输出，
-    # 从 API 层保证结构（移植自 dev/yu 0e4ec57，四段式说明仍由 prompt 约束）
+    configure_output(payload, base, thinking, None)
     host = urllib.parse.urlsplit(base).hostname
     # 智谱官方端点：JSON 模式强制合法 JSON（12-09 实测 glm-4-flash 偶发
     # explanation 裸值不带引号 → JSON 非法 → schema_invalid 全降级）
@@ -218,17 +230,30 @@ def _call(base, model, key, items):
                 },
             },
         }
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = urllib.request.Request(
-        base + "/chat/completions", data=body,
-        headers={"Authorization": "Bearer " + key,
-                 "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    return _parse_content(chat_content(base, key, payload), items)
+
+
+def chat_content(base, key, payload):
+    """共用模型传输。调用方负责生成和验证各自的消息结构。"""
+    _check_url(base)
+    body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    request = urllib.request.Request(base + "/chat/completions", data=body, headers=headers)
+    opener = urllib.request.build_opener(_NoRedirect)
+    # 思考模式可能在 90 秒后才返回首个字节，普通模型沿用原超时。
+    thinking = (supports_thinking(base, payload.get("model", ""))
+                and payload.get("thinking", {}).get("type") != "disabled")
+    timeout = THINKING_TIMEOUT_SECONDS if thinking else TIMEOUT_SECONDS
+    with opener.open(request, timeout=timeout) as response:
         raw = response.read(MAX_RESPONSE_BYTES + 1)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError("response_oversize")
-    content = json.loads(raw)["choices"][0]["message"]["content"]
-    return _parse_content(content, items)
+    choice = json.loads(raw)["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise ValueError("output_truncated")
+    return choice["message"]["content"]
 
 
 def _unavailable(anomalies, reason):
@@ -242,7 +267,7 @@ def _unavailable(anomalies, reason):
         }
 
 
-def annotate(report):
+def annotate(report, *, config=None):
     """给 report["anomalies"] 逐条附 llm_review；任何失败整体降级 unavailable。
 
     无异常时不调用（成本控制：仅异常存在时调用一次）。
@@ -260,14 +285,14 @@ def annotate(report):
         _unavailable(anomalies, "context_budget_exceeded")
         return report
 
-    base, model, key = _config()
-    if not key or not model:
+    base, model, key = _config(config)
+    if not model or (config is None and not key):
         _unavailable(anomalies, "not_configured")
         return report
 
     try:
         _check_url(base)
-        reviews = _call(base, model, key, items)
+        reviews = _call(base, model, key, items, (config or {}).get("thinking", "auto"))
     except ValueError as exc:
         _unavailable(anomalies, str(exc))
         return report
@@ -286,7 +311,8 @@ def annotate(report):
         _unavailable(anomalies, "api_error")
         return report
 
-    for anomaly, (identifier, verdict, explanation) in zip(anomalies, reviews):
+    for anomaly, item in zip(anomalies, items):
+        verdict, explanation = reviews[item["id"]]
         anomaly["llm_review"] = {
             "status": verdict,
             "model": model,

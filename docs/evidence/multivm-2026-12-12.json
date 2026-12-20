@@ -1,0 +1,2540 @@
+{
+  "date": "2026-12-12",
+  "base": "1faea29",
+  "rpm_sha256": "053564f772b15c6f634279125d00e2b9a212a9a41a24f9fed82506603557d35e",
+  "cases": [
+    {
+      "node": 61,
+      "case": 0,
+      "r": 1,
+      "started": "2026-12-12T15:18:22+0800",
+      "picked": 2.301,
+      "first": 3.31,
+      "analyzing": 32.895,
+      "duration": 33.147,
+      "cpu_pct": 3.2,
+      "tx_kib": 1141.52,
+      "session": "session-pis1ny5w",
+      "status": "complete",
+      "events": 2152,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1004672,
+      "target": "control",
+      "events_sha256": "d41369bb96e47d5e031bae6a45008a06273f2c67fcd592cf30ca1d37c76bd10a",
+      "rule_evidence": [],
+      "rule_target_hit": false,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.41,
+        "scenes": [
+          "syscall",
+          "syscall",
+          "lock",
+          "cpu",
+          "cpu",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 进程（pid 654）的系统调用时延显著偏高，p99 上界峰值达数百万微秒级，且错误比例出现高峰，疑似该进程存在阻塞型系统调用或频繁失败重试，但仅凭峰值无法确认具体调用与持续性。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "syscall 场景错误计数在多个窗口持续出现峰值，疑似某对象（python3）反复返回错误，与高错误比例可能相关，但错误次数与比例峰值来自不同时间点，不能确认为同一原因。",
+            "refs": [
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3 线程（tid 732 等）持锁/离核时长均值达百毫秒级且各窗口峰值相近，疑似长时间等锁或锁内阻塞，但 waiter_count 均值接近 1，说明并发争用程度有限，可能是单线程长持锁而非高争用。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "lock_contention 进程出现 runqueue 等待与 p99 尖峰，但仅出现在单一时间点，后续窗口回落至毫秒级以下，疑似瞬时调度抖动，不能视为持续异常。",
+            "refs": [
+              "E8",
+              "E11"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "rcu_tasks_trace 离线完成时长峰值随窗口递增，疑似内核 RCU 任务延迟累积，但样本对象为内核线程，需排除观测开销影响。",
+            "refs": [
+              "E10"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "lock_contention 进程在早期窗口出现缺页次数与缺页率尖峰，之后骤降，疑似启动阶段的一次性内存分配，而非持续异常；同场景大页映射仅单次出现。",
+            "refs": [
+              "E15",
+              "E17",
+              "E18"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.45,
+        "scenes": [
+          "syscall",
+          "lock",
+          "mem",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3（pid 654）的 syscall 平均延迟随窗口持续上升，p99 上界达秒级，同时伴随偶发高错误率，疑似该进程存在会阻塞或反复失败的慢系统调用；错误率峰值与延迟峰值的采样对象不同窗口，尚不能确定因果关系。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "同一 python3（pid 654、tid 732）多次记录到约 130~150 ms 的锁等待，且 offcpu 时长几乎等于持锁时长，说明等待主要发生在阻塞离 CPU 上；但 waiter_count 平均仅 1，难以断言存在激烈竞争，可能是定时等待或与某次慢操作耦合。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "缺页峰值 603 次/秒集中出现在一个 10 秒窗口（峰值对象为 pid 734），随后窗口降至个位数，更像一次性启动或映射效应；large_mmap 仅单次出现，不足以证明持续内存压力。",
+            "refs": [
+              "E15",
+              "E18"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "CPU 整体占用极低（峰值约单核 3%），runq_wait 与 p99 的高峰仅出现在个别窗口（峰值对象为 pid 734），随后回落，更像偶发调度抖动而非持续就绪排队。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 1.009,
+      "agent_cgroup_end_mib": 26.28
+    },
+    {
+      "node": 61,
+      "case": 1,
+      "r": 1,
+      "started": "2026-12-12T15:18:56+0800",
+      "picked": 7.348,
+      "first": 8.355,
+      "inject": 8.607,
+      "analyzing": 37.845,
+      "alert": 38.099,
+      "duration": 38.099,
+      "exit": 0,
+      "cpu_pct": 2.24,
+      "tx_kib": 1218.12,
+      "session": "session-g3tgscpg",
+      "status": "complete",
+      "events": 2263,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {
+          "SYSCALL_HOTSPOT": 1
+        },
+        "cpu": {
+          "CPU_HOG": 1
+        },
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 1,
+        "cpu": 1,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1081879,
+      "target": "syscall",
+      "events_sha256": "773cb9f7e90d8895644cb6152695c97686d9de742b41bf92dc93c23aecc24dd1",
+      "rule_evidence": [
+        {
+          "scene": "syscall",
+          "type": "SYSCALL_HOTSPOT",
+          "root": "进程 syscall_bomb(pid 774) 在 syscall 262 的调用路径上高频重复执行（峰值 419611 次/秒 ≈ 基线 1000 的 419.6 倍），内核态调用路径成为热点"
+        },
+        {
+          "scene": "cpu",
+          "type": "CPU_HOG",
+          "root": "进程 syscall_bomb(pid 774) 的计算路径持续占用单核容量（100.9% × 22 秒），用户态计算路径无让出点"
+        }
+      ],
+      "rule_target_hit": true,
+      "original_blind": {
+        "status": "rejected_invalid_response"
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 14.31,
+        "scenes": [
+          "syscall",
+          "cpu",
+          "lock",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "观测期内存在高调用速率窗口（每秒数十万次），同时平均与 p99 延迟在多个窗口持续偏高，且错误计数与错误率有多次峰值。可能为某进程（峰值主体为 syscall_bomb）高频系统调用导致处理延迟与错误上升；但速率峰值与延迟峰值来自不同主体，不能确认单一因果链。",
+            "refs": [
+              "E1",
+              "E3",
+              "E4"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "单核占用在多个 10s 窗口反复达到约 100%（峰值主体 syscall_bomb），runq 采样峰值达数百，说明存在反复的就绪排队；但 runq p99 峰值与 cpu 峰值来自不同主体，且均值仅约 7.5%，不能确认为持续 CPU 瓶颈。",
+            "refs": [
+              "E7",
+              "E9",
+              "E11"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "锁等待时长在连续多个 10s 窗口稳定在约 150ms 量级（均值与峰值接近），且 offcpu 时间几乎等于等待时长，提示存在反复的定时或阻塞等待；但 waiter_count 均值约 1.0，多数窗口无额外竞争者，等待时长不等于持锁时长，故不能确认为锁竞争异常。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "缺页速率与缺页次数峰值集中在个别窗口，large_mmap 仅少数调用，rss 在多个窗口保持同一峰值但样本来自单一进程，缺乏回收或 OOM 证据，不足以证明内存压力。",
+            "refs": [
+              "E15",
+              "E17",
+              "E18"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.007,
+      "alert_after_inject_s": 29.492,
+      "agent_cgroup_end_mib": 26.58
+    },
+    {
+      "node": 61,
+      "case": 2,
+      "r": 1,
+      "started": "2026-12-12T15:19:35+0800",
+      "picked": 0.262,
+      "first": 1.27,
+      "inject": 1.521,
+      "analyzing": 31.057,
+      "alert": 31.311,
+      "duration": 31.311,
+      "exit": 0,
+      "cpu_pct": 2.89,
+      "tx_kib": 1270.42,
+      "session": "session-r3hn7hau",
+      "status": "complete",
+      "events": 2353,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {
+          "SCHED_DELAY": 2
+        },
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 2,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1108101,
+      "target": "cpu",
+      "events_sha256": "6b8de2c841b2e90dea4e05aaea0c112d27c164915fe8b75ffda6f01c17f25737",
+      "rule_evidence": [
+        {
+          "scene": "cpu",
+          "type": "SCHED_DELAY",
+          "root": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 5.77 ms = 基线 1.00 ms 的 6 倍），就绪队列排队压力主导"
+        },
+        {
+          "scene": "cpu",
+          "type": "SCHED_DELAY",
+          "root": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 5.77 ms = 基线 1.00 ms 的 6 倍），就绪队列排队压力主导"
+        }
+      ],
+      "rule_target_hit": true,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.86,
+        "scenes": [
+          "syscall",
+          "cpu",
+          "cpu",
+          "lock"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 进程出现较高的单次系统调用平均耗时与 p99 上界，并伴随错误计数与错误率峰值，疑似某类系统调用路径（可能涉及阻塞或重试）导致延迟与失败率上升；但均值与峰值对象记录分散，无法确认是同一持续问题。",
+            "refs": [
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "stress-ng-cpu 在 260–280 秒窗口保持约 50% 单核占用且伴随运行队列 p99 与等待时间上升，疑似人为 CPU 压力造成的可运行队列竞争；290 秒窗口骤降说明负载为阶段性，不能外推为持续过载。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "rcu_tasks_trace 出现较高的离核完成时长峰值，疑似内核 RCU 任务在内核态等待时间偏长；该对象属于内核线程，与用户态压力进程无直接因果证据，属推测。",
+            "refs": [
+              "E10"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3 多线程的持锁时长与离核时长稳定在约 152 ms 量级且等待线程最多 2 个，疑似存在与 python3 内部同步相关的可观测停顿；单凭时长统计无法区分自旋、调度延迟或真实锁争用。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 6.87,
+        "scenes": [
+          "syscall",
+          "cpu",
+          "lock",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3(pid 654) 的系统调用平均耗时与 p99 上限在 260–290s 的多个窗口反复出现毫秒至秒级高峰，同时错误次数与错误率存在峰值，疑似该进程内部存在阻塞型调用或对端/资源不可用导致的异常返回；错误峰值对象同为 python3，但发生时间不同，不能认定是同一调用的持续失败。",
+            "refs": [
+              "E3",
+              "E4",
+              "E5"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq_samples 与 runq 等待在 260–280s 持续处于高位，多个 stress-ng-cpu 进程出现单核 50% 左右占用和数百毫秒级 runq_wait，疑似存在可运行队列争用；但峰值来自不同 pid（808/811），是否属于同一持续负载无法从摘要确认。rcu_tasks_trace 的 offcpu 峰值属内核线程，不能单独证明异常。",
+            "refs": [
+              "E7",
+              "E9",
+              "E11"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3(pid 654/tid 800) 的锁等待与 offcpu 时长在四个窗口均稳定在约 140ms（峰值 152ms），而 waiter_count 峰值仅 2，疑似存在周期性持锁者的固定等待，而非高并发争用；该时长是否为定时等待尚不可区分。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "缺页与大页映射峰值集中在 260s 窗口（来自 stress-ng pid 807），后续窗口接近零，python3 的 RSS 稳定约 26MB 无增长，仅凭单次映射峰值不足以证明内存压力。",
+            "refs": [
+              "E15",
+              "E16",
+              "E18"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.008,
+      "alert_after_inject_s": 29.79,
+      "agent_cgroup_end_mib": 26.81
+    },
+    {
+      "node": 61,
+      "case": 5,
+      "r": 1,
+      "started": "2026-12-12T15:20:07+0800",
+      "picked": 7.59,
+      "first": 8.597,
+      "inject": 8.85,
+      "analyzing": 38.374,
+      "alert": 38.627,
+      "duration": 38.627,
+      "exit": 0,
+      "cpu_pct": 23.41,
+      "tx_kib": 10635.98,
+      "session": "session-hpuafqec",
+      "status": "complete",
+      "events": 24045,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {
+          "LOCK_CONTENTION": 1
+        },
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 1,
+        "net": 0
+      },
+      "bytes": 6043929,
+      "target": "lock",
+      "events_sha256": "4e9ccc7617ce9fb65ae280bee2686cbd015689458e648b90e7a62f0e2749e03b",
+      "rule_evidence": [
+        {
+          "scene": "lock",
+          "type": "LOCK_CONTENTION",
+          "root": "8 个线程在进程 lock_bomb(pid 847) 的锁 0x4040a0 上排队等待，累计 160.6 秒"
+        }
+      ],
+      "rule_target_hit": true,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 10.28,
+        "scenes": [
+          "syscall",
+          "cpu",
+          "cpu",
+          "lock",
+          "mem",
+          "io"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 主体在约 300–320s 窗口内系统调用速率与错误计数同步冲高（峰值约 6000 次/秒、604 次错误），并伴随 mean_us 与 p99_upper_us 毫秒乃至秒级抬升，疑似高频调用触发错误路径后重试或返回慢路径，放大整体延迟；但错误与耗时峰值时间戳不同，不能确认同一因果链。",
+            "refs": [
+              "E1",
+              "E3",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "运行队列样本与 p99 排队延迟在 300–320s 出现峰值（runq_samples 峰值约 5800、runq_p99 约 7.9ms），同时调度器 off-CPU 完成延迟在 330s 窗口升至约 29.6s，疑似短时 CPU 排队压力；但 runq 峰值主体为 scheduler，off-CPU 峰值主体为 rcu_tasks_trace，二者对象不同，可能非同一机制。",
+            "refs": [
+              "E8",
+              "E9",
+              "E10"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "python3 的 runq 等待峰值约 250ms 并伴随单核 CPU 峰值约 49%，疑似其与其他进程争抢 CPU 导致短时排队；但该进程 CPU 峰值与 runq_wait 峰值时间点不同，不能断定单一持续问题。",
+            "refs": [
+              "E7",
+              "E11"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "锁等待样本量很大（约 2.3 万条），峰值等待时长约 153ms 且 offcpu_ns 与 duration_ns 高度接近，说明等待主要发生在阻塞离核阶段；waiter_count 峰值 7 出现在 lock_bomb 线程，疑似存在锁竞争与持锁时间偏长，但峰值分属不同线程，不支持同一进程持续异常。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "mem 场景出现一次性大 mmap 峰值约 69MB（9 次调用）由 lock_bomb 进程产生，另有 sshd 页错误瞬时峰值约 770 次/秒；两者均为单点峰值且后续窗口归零，python3 的 RSS 长期稳定在约 26.7MB 上限，未见持续内存泄漏迹象，异常证据较弱。",
+            "refs": [
+              "E15",
+              "E18",
+              "E19"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "io 样本仅 28 条且 310s 后每窗口仅 4 条，delta_ns 与 queue_ns 峰值较高（约 1.77ms 与 0.99ms）但采样稀疏，峰值主体分别为 jbd2/sda-8 与 kworker，证据不足，无法判断是否为持续 I/O 瓶颈。",
+            "refs": [
+              "E12",
+              "E13",
+              "E14"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.42,
+        "scenes": [
+          "syscall",
+          "lock",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "pid 654(python3) 在多个窗口出现高调用速率、高错误数和高 p99 尾延迟，疑似存在大量失败或重复的系统调用（如非阻塞返回 -115、错误集中），但错误种类与调用号未被采集，无法确定根因。",
+            "refs": [
+              "E1",
+              "E4",
+              "E5"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "等待者数量持续为 6 至 7 个线程，且锁等待（含 off-CPU 时长）在多窗口出现约 150ms 的高峰，疑似存在重复的锁竞争；但等待时长不等于持锁时长，现有数据不能定位持锁线程与临界区。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "pid 654 单核占用峰值约 49%、runq 等待峰值到 249ms，但均值都很低，且 CPU 峰值与锁/系统调用高峰时间上未必重合，只能提示短时争用，不能确认持续异常。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.007,
+      "alert_after_inject_s": 29.777,
+      "agent_cgroup_end_mib": 31.75
+    },
+    {
+      "node": 62,
+      "case": 0,
+      "r": 1,
+      "started": "2026-12-12T15:18:22+0800",
+      "picked": 3.309,
+      "first": 4.317,
+      "analyzing": 33.902,
+      "duration": 34.406,
+      "cpu_pct": 2.87,
+      "tx_kib": 1145.62,
+      "session": "session-zcrrxvmc",
+      "status": "complete",
+      "events": 2227,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1014819,
+      "target": "control",
+      "events_sha256": "d89ae3aaf32d451e34adc83e84f81bdcd50e6ac70501618bd2d7005024f29c51",
+      "rule_evidence": [],
+      "rule_target_hit": false,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 8.55,
+        "scenes": [
+          "syscall",
+          "syscall",
+          "lock",
+          "cpu",
+          "cpu",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "syscall 错误率与 p99 延迟异常偏高（峰值错误率约 0.59、p99 峰值约 5.37e6µs），且错误主要集中在 python3（pid651）上；疑似该进程存在大量失败/重试系统调用，但错误类型与目标 fd 未在数据中给出，不能确认具体原因",
+            "refs": [
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "存在瞬时的系统调用速率尖峰（峰值约 2255 次/秒，均值仅约 177），峰值主体为 mem_pressure(pid749)，疑似短时突发调用而非持续负载；但同一峰值未在其它窗口复现，可能为单次爆发",
+            "refs": [
+              "E1",
+              "E2"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "锁持有/离核时长异常长且均值与峰值接近（约 125–155 ms 量级，offcpu≈duration），waiter_count 峰值达 5，疑似 python3(pid651，多 tid) 在多线程锁上出现长时间阻塞等待；但无法从数据判断是锁竞争、被持锁线程抢占还是外部阻塞",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq 等待延迟峰值上升（p99 峰值约 2.6ms，较初期明显增大），疑似调度队列存在短时排队压力；但进程级 runq_wait 峰值仅约 8.4ms（pid651），量级不一致，可能来自不同主体，无法确认同一持续压力",
+            "refs": [
+              "E8",
+              "E9",
+              "E11"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "离核完成时长峰值很高（约 29.7s，主体为 rcu_tasks_trace pid14），且窗口内均值约 2.7s，疑似内核 RCU 回调处理被长时间延后；但该指标对 RCU 内核线程天然可能偏长，且单点峰值不构成持续异常",
+            "refs": [
+              "E10"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "页错误与 large_mmap 出现单次瞬时尖峰（faults_per_sec≈703、large_mmap≈13MB，主体 cpu_hog pid752），仅出现在首窗口，之后回落到接近 0，疑似进程启动/首次映射导致的短时内存活动，非持续异常",
+            "refs": [
+              "E15",
+              "E17",
+              "E18"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.56,
+        "scenes": [
+          "syscall",
+          "lock",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3（pid 651）系统调用平均延迟与 p99 尾延迟显著高于常见水平，且多个时间窗持续出现，同时伴随错误率峰值，疑似该进程存在阻塞或反复失败的系统调用；但无调用号与错误码分布，无法确定具体机制。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "锁等待时长（E20）与 off-CPU 时长（E21）几乎相等且均值约 125 ms，但平均等待者仅约 1.08（E22），疑似为单线程定时等待或超时等待，而非多线程锁竞争；等待时长不等于持锁时长，暂不能认定为锁争用异常。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq 尾等待（E8）、runq 采样（E9）与离核完成时间（E10）有峰值，但峰值主体分散在不同对象，且缺少各进程核占用基线，疑似为短时调度延迟或采集侧开销，不能归因于单一进程的持续 CPU 压力。",
+            "refs": [
+              "E8",
+              "E10",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 1.008,
+      "agent_cgroup_end_mib": 26.83
+    },
+    {
+      "node": 62,
+      "case": 3,
+      "r": 1,
+      "started": "2026-12-12T15:18:56+0800",
+      "picked": 0.26,
+      "first": 1.271,
+      "inject": 1.522,
+      "analyzing": 30.779,
+      "alert": 31.283,
+      "duration": 31.283,
+      "exit": 0,
+      "cpu_pct": 3.49,
+      "tx_kib": 1504.01,
+      "session": "session-yplspiej",
+      "status": "complete",
+      "events": 3300,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {
+          "SYSCALL_ERROR_STORM": 1,
+          "SYSCALL_SLOW": 1
+        },
+        "cpu": {},
+        "io": {
+          "IO_JITTER": 2
+        },
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 2,
+        "cpu": 0,
+        "io": 2,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1346237,
+      "target": "io",
+      "events_sha256": "46986e0f142f6440fcd6781eaf203ebc9aefe99388fa7e72c9bcc48268d3b722",
+      "rule_evidence": [
+        {
+          "scene": "syscall",
+          "type": "SYSCALL_ERROR_STORM",
+          "root": "进程 fio(pid 807) 的 syscall 262 调用路径持续失败（2244/2355 次 = 95.3%），失败重试路径放大内核开销"
+        },
+        {
+          "scene": "syscall",
+          "type": "SYSCALL_SLOW",
+          "root": "进程 fio(pid 811) 的 syscall 17 调用路径内核态耗时过长（均值峰值 30399.1 µs 超过 10000.0 µs 阈值），调用在内核服务路径上排队或阻塞"
+        },
+        {
+          "scene": "io",
+          "type": "IO_JITTER",
+          "root": "设备 8:16 的读请求下发后执行缓慢（下发→完成平均 30.1 ms），设备服务路径（介质/缓存）吞吐不足"
+        },
+        {
+          "scene": "io",
+          "type": "IO_JITTER",
+          "root": "设备 8:16 的读请求下发后执行缓慢（下发→完成平均 30.1 ms），设备服务路径（介质/缓存）吞吐不足"
+        }
+      ],
+      "rule_target_hit": true,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.03,
+        "scenes": [
+          "lock",
+          "syscall",
+          "syscall",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "lock",
+            "text": "python3 某线程（tid 784/783）存在长时间持锁/等锁，duration_ns 与 offcpu_ns 几乎相等且稳定在约 1.5e8 ns，说明线程在锁期间基本处于 offcpu 等待，疑似锁竞争或临界区阻塞，但无法据此断定是自旋、调度还是对端持锁所致。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3 进程（pid 651）的 syscall p99 尾部延迟出现秒级峰值（peak 约 3.2e6 µs），mean_us 峰值也显著抬升，疑似偶发长尾系统调用或阻塞型调用拖尾；但峰值与均值窗口不一致，可能是离散事件而非持续劣化。",
+            "refs": [
+              "E3",
+              "E4"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3 进程错误比例存在偶发高点（peak 0.457），errors 峰值达 58，疑似部分系统调用反复失败（如 EAGAIN/ETIMEDOUT 类重试），但错误类型未提供，因果不确定。",
+            "refs": [
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq 尾延迟出现孤立峰值（6292 µs）且峰值对象为 mem_pressure，offcpu_completed 出现约 29 s 的离群峰值（对象为 rcu_tasks_trace），疑似短时调度排队或内核线程挂起，但两者对象不同，不能合并为同一持续问题。",
+            "refs": [
+              "E8",
+              "E10",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 8.35,
+        "scenes": [
+          "lock",
+          "syscall",
+          "cpu",
+          "io",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "lock",
+            "text": "python3 线程（tid 784）的锁等待/持锁时长跨多个窗口持续处于 120–153 ms 量级，可能为长持锁或长阻塞等待；但 waiter_count 均值约 1（峰值 5），竞争证据弱，不能确认是高竞争导致的排队，需先判断这是持锁时间长还是等待者稀少下的偶发慢路径。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3（pid 651）出现极高的 p99 上界（峰值约 3.2 s，多个窗口约 1 s）与跨窗口持续的错误率尖峰（E5 峰值 48–58 次、E6 峰值 0.36–0.46），疑似某类系统调用反复失败或走慢路径；但无法从现有字段确认具体调用类型与是否同一对象持续异常。",
+            "refs": [
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq_p99_upper_us 与 runq_wait_ms 的高峰集中在 mem_pressure（pid 776），但仅首窗口出现（E8 峰值 6.29 ms、E11 峰值 19.6 ms），后续窗口迅速回落，cpu_percent 单核均值仅 0.37%、峰值 3.01%（E7），不支持持续就绪排队；样本不足以定论。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "物理设备（major 8）的 IO 完成延迟均值约 29 ms 且多窗口峰值 31–34 ms 持续偏高，队列延迟峰值仅 0.89 ms，疑似设备侧写延迟偏大而非排队积压；但末窗口仅 2 个样本（E12–E14），且峰值主体来自 kworker，证据有限。",
+            "refs": [
+              "E12",
+              "E13",
+              "E14"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "内存故障与大量 mmap 峰值集中在 fio（pid 807）单点（E15 峰值 1360 次/秒、E18 峰值 163 MB），后续窗口归零，更像一次性大映射或进程启动行为，而非持续内存压力；rss 峰值来自 python3（E16）且跨窗持平，无 OOM 或回收证据。",
+            "refs": [
+              "E15",
+              "E18",
+              "E19"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.011,
+      "alert_after_inject_s": 29.761,
+      "agent_cgroup_end_mib": 27.23
+    },
+    {
+      "node": 62,
+      "case": 4,
+      "r": 1,
+      "started": "2026-12-12T15:19:35+0800",
+      "picked": 1.527,
+      "first": 2.532,
+      "inject": 2.784,
+      "analyzing": 31.817,
+      "alert": 32.07,
+      "duration": 32.07,
+      "exit": 0,
+      "cpu_pct": 2.76,
+      "tx_kib": 1235.13,
+      "session": "session-uaxx1knu",
+      "status": "complete",
+      "events": 2321,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {
+          "MEM_PRESSURE": 1
+        },
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 1,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1091971,
+      "target": "mem",
+      "events_sha256": "8c9f591a4183fd8a0e48f83b17898ab66b76dc48884add8bf9405d8808bfb30c",
+      "rule_evidence": [
+        {
+          "scene": "mem",
+          "type": "MEM_PRESSURE",
+          "root": "进程 stress-ng-vm(pid 850) 工作集增长使缺页路径高频执行（峰值 16852 次/秒 = 基线 1000 的 16.9 倍），内存访问路径持续触发缺页"
+        }
+      ],
+      "rule_target_hit": true,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 6.61,
+        "scenes": [
+          "syscall",
+          "lock",
+          "mem",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 存在慢系统调用或反复失败的调用路径：平均耗时在几十毫秒量级、p99 达秒级，且错误率在多个窗口接近 0.4–0.52，快照中一次调用 70 次即产生 31 次错误（error_ratio≈0.44），疑似某调用（如 sleep/超时/被信号中断类）反复失败或阻塞；不确定性在于错误类型与具体调用未给出。",
+            "refs": [
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3 存在锁竞争/长持锁：锁等待时长稳定在约 152ms 量级且各窗口峰值相近，快照 ret=-110（超时）显示等待方超时退出；waiter_count 长期约 1–2，疑似持锁方做了较长或被阻塞的操作（可能与 syscall 慢调用同源）。不确定性：未证明持锁代码路径与 syscall 异常为同一对象。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "stress-ng-vm 在短时间内产生大量缺页与大块 mmap（faults_per_sec 峰值约 1.6–1.7 万、large_mmap_bytes 峰值约 67–75MB、RSS 峰值约 68MB），表现为突发的内存分配与缺页压力；可能是压测进程自身行为，也可能对系统其他路径造成间接压力。不确定性：缺页来源（匿名页/文件页）及是否引发全局回收未给出。",
+            "refs": [
+              "E15",
+              "E16",
+              "E17",
+              "E18"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "存在短时调度排队与内核线程长时间 off-cpu：runq p99 峰值约 6.8ms、runq_wait 峰值约 8.4ms 集中在个别窗口；rcu_tasks_trace 的 offcpu_completed_ms 峰值达约 29.5s，疑似内核回收/同步路径被推迟；stress-ng-vm 的 CPU 峰值约 54% 单核。但它们均值低、峰值来自不同对象，不能视为同一进程的持续异常。",
+            "refs": [
+              "E7",
+              "E8",
+              "E10",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 4.89,
+        "scenes": [
+          "lock",
+          "syscall"
+        ],
+        "hypotheses": [
+          {
+            "scene": "lock",
+            "text": "python3 线程在锁等待上出现约 152ms 量级的重复离 CPU 等待，持续时间跨多个窗口且与 off-CPU 时间几乎一致，疑似存在等待事件；但 waiter_count 均值仅 1.0、峰值 2，无法确认是锁竞争还是定时/条件等待，需结合等待对象类型与并发线程判断。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3 的系统调用平均延迟在多个 10 秒窗口持续偏高（窗口峰值约 80~104ms），p99 上界多次达到数秒级，同时错误率峰值约 52%，疑似存在阻塞型或反复失败的调用；但峰值主体可能来自不同调用记录，且缺少基线，无法确定具体系统调用与错误码。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 1.005,
+      "alert_after_inject_s": 29.286,
+      "agent_cgroup_end_mib": 27.12
+    },
+    {
+      "node": 62,
+      "case": 6,
+      "r": 1,
+      "started": "2026-12-12T15:20:07+0800",
+      "picked": 0.511,
+      "first": 1.519,
+      "inject": 1.773,
+      "analyzing": 31.043,
+      "alert": 31.295,
+      "duration": 31.295,
+      "exit": 0,
+      "cpu_pct": 3.62,
+      "tx_kib": 1470.11,
+      "session": "session-wh6zif8x",
+      "status": "complete",
+      "events": 3442,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {
+          "NET_LATENCY": 1
+        }
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 1
+      },
+      "bytes": 1321645,
+      "target": "net",
+      "events_sha256": "eb85ccffcf0325c3a9b4b323502bfa3cd140c0e15599fbedcf1cbefff5574d27",
+      "rule_evidence": [
+        {
+          "scene": "net",
+          "type": "NET_LATENCY",
+          "root": "进程 python3(pid 887) 与 127.0.0.1:5353 的UDP 查询往返平均 399.2 ms（448 次/连续 3 窗），指向服务端处理慢或网络路径劣化"
+        }
+      ],
+      "rule_target_hit": true,
+      "original_blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 6.82,
+        "scenes": [
+          "syscall",
+          "lock",
+          "mem",
+          "cpu",
+          "syscall"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 进程（pid 651）的调用平均耗时与 p99 上尾在采样窗口内多次冲高（E3/E4），且错误数与错误率峰值较高（E5/E6），疑似该进程存在慢系统调用或阻塞等待导致的延迟尖刺；但峰值样本时间点分散，不能确认是同一持续性问题。",
+            "refs": [
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "lock 场景出现单次约 24.2 秒的 duration_ns/offcpu_ns 极端峰值（E20/E21，python3 pid/tid 887），同时 waiter_count 峰值达 5（E22），疑似存在长时间持锁或等锁导致的阻塞；但极端峰值仅出现在单一采样点，其余窗口峰值约 0.15 秒，可能是偶发事件而非持续争用。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "mem 场景出现一次性大 mmap（E18 峰值约 973MB，E19 共 24 次）与缺页率尖峰（E15/E17，pid 887 python3），疑似该进程短时集中申请大块内存并触发缺页；后续窗口该指标归零，说明可能是短暂行为或一次性分配而非持续增长。",
+            "refs": [
+              "E18",
+              "E19",
+              "E15"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "cpu 场景 runq 的 p99 上尾（E8）与 offcpu 完成时间（E10，rcu_tasks_trace）存在较高峰值，疑似存在调度排队与较长离核等待；但 runq_wait_ms 均值很低（E11），且峰值对象各异，证据不足以认定持续调度压力。",
+            "refs": [
+              "E8",
+              "E10",
+              "E11"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "syscall 场景调用速率与调用次数的峰值出现在 cpu_hog（pid 862，E1/E2），可能与用户态高负载进程的系统调用突发有关；但均值不高、峰值仅出现在部分窗口，且与 E3/E4 的慢调用对象不同，不能推断为同一异常。",
+            "refs": [
+              "E1",
+              "E2"
+            ]
+          }
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 8.63,
+        "scenes": [
+          "lock",
+          "syscall",
+          "net",
+          "cpu",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "lock",
+            "text": "python3（pid 887/tid 887）在最后一个窗口出现一次约 24.2 秒的锁等待，E20 与 E21 几乎完全相等，说明这段时间进程处于 off-CPU 等待状态；但峰值只有一次，同期 waiter_count 仅 3，更像是单次唤醒/调度延迟或持锁方被长时间阻塞，而不是持续的高竞争，因此根因未定。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3（pid 651）的 p99 上限达到数秒级（E4 峰值 5368ms），平均延迟也升至 166ms，存在明显长尾；同时错误比例均值约 2.6%、峰值 36%，但错误峰值来自另一采样时刻，且 E4 的极值只在最后一个窗口出现，不能据此断定是同一进程的持续异常，可能是偶发阻塞或重试。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "net",
+            "text": "net 操作耗时均值约 354ms，且在三个时间窗内峰值都接近 400ms，提示存在持续偏高、接近上限的往返或连接延迟，而非单次抖动；但仅有 duration_ns 一个指标、缺少连接数和基线的对照，目标端口 5353 的请求性质尚不清楚。",
+            "refs": [
+              "E23"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq 尾部延迟峰值 2.6ms 与 rcu 内核线程的 off-CPU 完成耗时峰值 29s 都表现为单点峰值，进程级 CPU 占用最高仅约 4%，且峰值主体各不相同，不足以证明存在持续的 CPU 压力或反复的就绪排队。",
+            "refs": [
+              "E7",
+              "E8",
+              "E10"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "缺页峰值 1538 次/秒与一次 973MB 的大映射（24 次大 mmap）都集中在单个窗口，后续窗口全部归零，属于一次性事件的迹象；rss 保持稳定在约 16MB，没有反复缺页或回收的证据，无法据此判定内存压力。",
+            "refs": [
+              "E15",
+              "E16",
+              "E18"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.008,
+      "alert_after_inject_s": 29.522,
+      "agent_cgroup_end_mib": 27.34
+    },
+    {
+      "node": 61,
+      "case": 0,
+      "r": 2,
+      "started": "2026-12-12T15:20:46+0800",
+      "picked": 0.258,
+      "first": 1.268,
+      "analyzing": 30.818,
+      "duration": 31.074,
+      "cpu_pct": 2.86,
+      "tx_kib": 1240.35,
+      "session": "session-67nj1ryo",
+      "status": "complete",
+      "events": 2554,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1109172,
+      "target": "control",
+      "events_sha256": "6e01acd51b89ba4e2bec33bee5004d838f04091b72106ffc0d9d5199b8cc4c85",
+      "rule_evidence": [],
+      "rule_target_hit": false,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 6.21,
+        "scenes": [
+          "lock",
+          "syscall",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "lock",
+            "text": "python3 的多个线程在约 150ms 的时间尺度上反复等待同一把锁，waiter_count 在窗口内多次抬升到 3–6，但等待时长并未随等待者数量增加而恶化。这提示可能是固定量级的定时等待或条件等待，而非持续加剧的锁竞争，仍需结合持锁时长和重复竞争进一步核实",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3 的 syscall 延迟上界多次达到秒级，同时错误数和错误率在多个窗口持续偏高，错误峰值对象也集中在同一个进程上；但延迟峰值与错误峰值的时间点不完全一致，因此不能排除两者由不同来源造成。该进程同时是锁等待的所在对象，需要判断秒级 syscall 延迟是否由阻塞在锁或等待系统调用上导致",
+            "refs": [
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq 延迟峰值为毫秒级，python3 的单核占用峰值不足 3%，而 offcpu 累计达到 19s，并且与锁等待的场景重叠。因此疑似等待阻塞而非 CPU 争用，目前尚不足以判定存在 CPU 调度异常",
+            "refs": [
+              "E8",
+              "E10",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 1.01,
+      "agent_cgroup_end_mib": 27.05
+    },
+    {
+      "node": 61,
+      "case": 1,
+      "r": 2,
+      "started": "2026-12-12T15:21:19+0800",
+      "picked": 7.596,
+      "first": 8.603,
+      "inject": 8.855,
+      "analyzing": 37.861,
+      "alert": 38.366,
+      "duration": 38.366,
+      "exit": 0,
+      "cpu_pct": 2.18,
+      "tx_kib": 1192.45,
+      "session": "session-0cth26el",
+      "status": "complete",
+      "events": 2200,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {
+          "SYSCALL_HOTSPOT": 1
+        },
+        "cpu": {
+          "CPU_HOG": 1
+        },
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 1,
+        "cpu": 1,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1058955,
+      "target": "syscall",
+      "events_sha256": "52a1cebdb7840dee124748cc5b1e0269d0e3ac94c8925207d34e45b418e33575",
+      "rule_evidence": [
+        {
+          "scene": "syscall",
+          "type": "SYSCALL_HOTSPOT",
+          "root": "进程 syscall_bomb(pid 925) 在 syscall 262 的调用路径上高频重复执行（峰值 421837 次/秒 ≈ 基线 1000 的 421.8 倍），内核态调用路径成为热点"
+        },
+        {
+          "scene": "cpu",
+          "type": "CPU_HOG",
+          "root": "进程 syscall_bomb(pid 925) 的计算路径持续占用单核容量（100.1% × 22 秒），用户态计算路径无让出点"
+        }
+      ],
+      "rule_target_hit": true,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 6.87,
+        "scenes": [
+          "syscall",
+          "syscall",
+          "cpu",
+          "lock",
+          "io"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "疑似进程 syscall_bomb(pid 925) 存在持续的高频系统调用行为，速率在多个 10\u0002s 窗口反复约 41 万次/秒，末窗骤降，可能与某类循环调用或压测对象有关；但仅凭速率不能确定调用类型与影响范围。",
+            "refs": [
+              "E1",
+              "E2"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "python3(pid 654) 的 syscall 长尾延迟显著（p99 上界峰值约 7.5s），并伴随偶发错误率升高，可能与阻塞式调用、超时或下游等待有关；错误峰值与延迟峰值可能来自不同调用点。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "进程 syscall_bomb(pid 925) 单核占用反复接近 100%，同时 runq 延迟出现毫秒级峰值，疑似高频 syscall 进程占用 CPU 并引发就绪排队；但缺少核数与并发进程基线。",
+            "refs": [
+              "E7",
+              "E8"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3(pid 654, tid 915) 的锁等待时长在多窗口稳定在约 151-153ms，offcpu 时长与等待时长几乎相同，但 waiter_count 均值约 1.01，更像定时或超时类等待而非激烈竞争；不是否异常需基线。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "io 延迟样本仅 13 条，峰值约 0.55ms，队列时间与字节量均较小，未见持续高延迟证据，无法判定异常。",
+            "refs": [
+              "E12",
+              "E13",
+              "E14"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.007,
+      "alert_after_inject_s": 29.511,
+      "agent_cgroup_end_mib": 27.07
+    },
+    {
+      "node": 61,
+      "case": 2,
+      "r": 2,
+      "started": "2026-12-12T15:21:57+0800",
+      "picked": 0.262,
+      "first": 1.269,
+      "inject": 1.521,
+      "analyzing": 31.057,
+      "alert": 31.31,
+      "duration": 31.31,
+      "exit": 0,
+      "cpu_pct": 2.83,
+      "tx_kib": 1312.58,
+      "session": "session-r1nzoj_o",
+      "status": "complete",
+      "events": 2366,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {
+          "SCHED_DELAY": 4
+        },
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 4,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1131253,
+      "target": "cpu",
+      "events_sha256": "a4bf2b245889bf2f734e4692e4b68524e89bff6d6748cddb1c54f0e4dd81516f",
+      "rule_evidence": [
+        {
+          "scene": "cpu",
+          "type": "SCHED_DELAY",
+          "root": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 6.29 ms = 基线 1.00 ms 的 6 倍），就绪队列排队压力主导"
+        },
+        {
+          "scene": "cpu",
+          "type": "SCHED_DELAY",
+          "root": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 5.77 ms = 基线 1.00 ms 的 6 倍），就绪队列排队压力主导"
+        },
+        {
+          "scene": "cpu",
+          "type": "SCHED_DELAY",
+          "root": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 5.77 ms = 基线 1.00 ms 的 6 倍），就绪队列排队压力主导"
+        },
+        {
+          "scene": "cpu",
+          "type": "SCHED_DELAY",
+          "root": "多任务竞争 CPU：线程就绪后排队等待调度（runqlat P99 峰值 7.34 ms = 基线 1.00 ms 的 7 倍），就绪队列排队压力主导"
+        }
+      ],
+      "rule_target_hit": true,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 5.17,
+        "scenes": [
+          "syscall",
+          "lock",
+          "cpu",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 进程的系统调用响应时间分布存在极端长尾，p99 峰值达秒级，且错误率在末窗升高，疑似存在阻塞型或重试型调用，但样本对应对象不统一，不能确认单一进程持续异常。",
+            "refs": [
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3 的 tid 952 在多窗口反复出现约 150ms 的离 CPU 等待，均值与峰值接近，疑似固定时长的锁等待或超时型等待；但 waiter_count 峰值仅 2，竞争度低，不能确认严重锁争用。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "stress-ng-cpu 进程出现单核约 55% 的峰值占用和相应的就绪等待，runq 样本峰值来自调度器对象，不能与进程级占用合并为同一持续异常；末窗占用已回落。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "大页映射与缺页峰值主要集中在首窗，后续窗口归零，且峰值来自不同进程，无法证明存在持续内存压力；单次映射不足以定性。",
+            "refs": [
+              "E15",
+              "E17",
+              "E18",
+              "E19"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.007,
+      "alert_after_inject_s": 29.789,
+      "agent_cgroup_end_mib": 27.22
+    },
+    {
+      "node": 61,
+      "case": 5,
+      "r": 2,
+      "started": "2026-12-12T15:22:30+0800",
+      "picked": 7.615,
+      "first": 8.624,
+      "inject": 8.876,
+      "analyzing": 38.127,
+      "alert": 38.631,
+      "duration": 38.631,
+      "exit": 0,
+      "cpu_pct": 22.71,
+      "tx_kib": 10688.83,
+      "session": "session-junhyd4u",
+      "status": "complete",
+      "events": 24245,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {
+          "LOCK_CONTENTION": 1
+        },
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 1,
+        "net": 0
+      },
+      "bytes": 6106774,
+      "target": "lock",
+      "events_sha256": "8a1c534b5bb5f33a557bdd6958ea714e0ef7e1e0b38aa181479133e06ba16174",
+      "rule_evidence": [
+        {
+          "scene": "lock",
+          "type": "LOCK_CONTENTION",
+          "root": "8 个线程在进程 lock_bomb(pid 998) 的锁 0x4040a0 上排队等待，累计 160.6 秒"
+        }
+      ],
+      "rule_target_hit": true,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.16,
+        "scenes": [
+          "syscall",
+          "lock",
+          "cpu",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3(pid 654) 的 syscall 调用速率与错误数在多个时间窗持续处于高位，同时 p99 延迟出现秒级尖峰，疑似该进程存在高频或反复失败的 syscall 路径（如重试或轮询），但错误与延迟尖峰是否为同一调用路径尚不确定。",
+            "refs": [
+              "E1",
+              "E6",
+              "E4"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "lock 场景等待时长均值约 14.4ms、多个窗口峰值约 150ms，且等待者数量均值约 6，提示存在反复的锁竞争和较长的等待；但等待时长不等于持锁时长，等待者峰值来自 lock_bomb(pid 998) 而非 python3，实际持锁方与竞争程度尚不确定。",
+            "refs": [
+              "E20",
+              "E22",
+              "E21"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "cpu 单核占用均值仅约 3%，runq 等待峰值约 96ms 且集中在 pid 654，可能有短暂的就绪排队，但整体占用低、证据不足以证明持续调度压力。",
+            "refs": [
+              "E7",
+              "E11"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "缺页峰值约 768 次/秒来自 sshd(pid 990)，大 mmap 峰值来自 lock_bomb(pid 998)，两者分属不同对象且各只在单个窗口出现，缺乏基线，不能证明内存压力。",
+            "refs": [
+              "E15",
+              "E18"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.009,
+      "alert_after_inject_s": 29.755,
+      "agent_cgroup_end_mib": 31.98
+    },
+    {
+      "node": 62,
+      "case": 0,
+      "r": 2,
+      "started": "2026-12-12T15:20:46+0800",
+      "picked": 1.267,
+      "first": 2.275,
+      "analyzing": 31.824,
+      "duration": 32.076,
+      "cpu_pct": 2.58,
+      "tx_kib": 1151.49,
+      "session": "session-mn0ah_w4",
+      "status": "complete",
+      "events": 2169,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1014013,
+      "target": "control",
+      "events_sha256": "f11e33bc41f669fb4d07dcfd4b64e4846d1dfc404475ed3a515e9ebaf7109dd5",
+      "rule_evidence": [],
+      "rule_target_hit": false,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 7.43,
+        "scenes": [
+          "syscall",
+          "lock",
+          "mem",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3(pid 651) 的系统调用在多个连续窗口都出现秒级 p99 上界，并伴以持续偏高的错误率（峰值约 0.55），疑似该进程内部存在阻塞或反复失败重试；但目前缺少基线，也缺少错误码分布，无法确认因果。syscall 调用量峰值（E1/E2）来自 mem_pressure(pid 914)，与延迟、错误的峰值对象不同，不能视为同一进程的持续异常。",
+            "refs": [
+              "E3",
+              "E4",
+              "E5",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3(pid 651, tid 920/922) 的锁等待时长在全部 10s 窗口稳定维持在约 150ms，且 waiter_count 多次达到 3，疑似存在重复竞争；但等待时长不等于持锁时长，也缺少持锁者与临界区信息。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "缺页峰值（约 562 次/秒）与大 mmap 出现在采集前段的 cpu_hog(pid 910) 和 syscall_hotspot(pid 907) 上，随后窗口回落到接近 0，因此更像启动期的一次性开销。目前没有反复缺页、内存回收或 OOM 证据，不足以判定存在内存压力。",
+            "refs": [
+              "E15",
+              "E17",
+              "E18"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "CPU 单核占用峰值仅为 3%，runq 等待的峰值时长约 3.2ms，来自 python3(pid 651)，off-CPU 时间峰值来自内核线程 rcu_tasks_trace。样本量够，但缺少基线，而且内核线程的 off-CPU 时间和单次峰值不能单独证明 CPU 压力。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 1.008,
+      "agent_cgroup_end_mib": 27.08
+    },
+    {
+      "node": 62,
+      "case": 3,
+      "r": 2,
+      "started": "2026-12-12T15:21:19+0800",
+      "picked": 0.515,
+      "first": 1.524,
+      "inject": 1.776,
+      "analyzing": 31.048,
+      "alert": 31.301,
+      "duration": 31.301,
+      "exit": 0,
+      "cpu_pct": 3.38,
+      "tx_kib": 1487.26,
+      "session": "session-alivk_o0",
+      "status": "complete",
+      "events": 3214,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {
+          "SYSCALL_ERROR_STORM": 1,
+          "SYSCALL_SLOW": 1
+        },
+        "cpu": {},
+        "io": {
+          "IO_JITTER": 2
+        },
+        "mem": {},
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 2,
+        "cpu": 0,
+        "io": 2,
+        "mem": 0,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1328531,
+      "target": "io",
+      "events_sha256": "18c63ba08bf567c9590d78c5dcbc0fa178f1fa64ecaea9f8790fc50df04c8392",
+      "rule_evidence": [
+        {
+          "scene": "syscall",
+          "type": "SYSCALL_ERROR_STORM",
+          "root": "进程 fio(pid 972) 的 syscall 262 调用路径持续失败（2255/2347 次 = 96.1%），失败重试路径放大内核开销"
+        },
+        {
+          "scene": "syscall",
+          "type": "SYSCALL_SLOW",
+          "root": "进程 fio(pid 976) 的 syscall 17 调用路径内核态耗时过长（均值峰值 30366.4 µs 超过 10000.0 µs 阈值），调用在内核服务路径上排队或阻塞"
+        },
+        {
+          "scene": "io",
+          "type": "IO_JITTER",
+          "root": "设备 8:16 的读请求下发后执行缓慢（下发→完成平均 30.1 ms），设备服务路径（介质/缓存）吞吐不足"
+        },
+        {
+          "scene": "io",
+          "type": "IO_JITTER",
+          "root": "设备 8:16 的读请求下发后执行缓慢（下发→完成平均 30.1 ms），设备服务路径（介质/缓存）吞吐不足"
+        }
+      ],
+      "rule_target_hit": true,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 8.25,
+        "scenes": [
+          "syscall",
+          "lock",
+          "mem",
+          "cpu",
+          "io",
+          "net"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 的 syscall 延迟（均值约 5.2ms、p99 上界峰值约 1.48s）与间歇性错误率峰值（最高约 0.51）可能反映该进程在某些调用路径上受阻或失败重试，但 E3/E4 与 E5/E6 的峰值时间戳不同，不能认定为同一次持续异常；需区分是单次长尾还是反复出现。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3 的锁/离核等待均值约 138ms 且各窗口峰值稳定在约 151-153ms，waiter_count 平均仅约 1（峰值 2），原始末行 ret=-110 为超时，疑似为带超时的周期性等待而非严重锁竞争；等待时长久不等于持锁时长，尚不能确认异常。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "fio 进程在单一窗口出现约 180MB 的大块 mmap 和约 2300 次缺页的瞬时尖峰，随后窗口回落至接近零，更像一次性大映射或进程启动/负载开始时的行为，不足以证明持续内存压力。",
+            "refs": [
+              "E15",
+              "E18",
+              "E19"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "就绪队列延迟与等待的峰值主要来自 kworker 等内核线程，量级在毫秒级（runq 等待峰值约 5ms），属于弱信号，不能单独证明 CPU 压力或反复就绪排队。",
+            "refs": [
+              "E8",
+              "E11"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "io 场景记录的 delta_ns 峰值约 32ms 来自 kworker 对 8:16 设备的操作，queue_ns 尖峰约 2.2ms，样本均来自内核工作线程，是否异常取决于该设备的延迟基线，当前缺少基线，证据不足。",
+            "refs": [
+              "E12",
+              "E13"
+            ]
+          },
+          {
+            "scene": "net",
+            "text": "net 样本仅 22 个，均值约 0.13ms、峰值约 0.25ms，且原始末行 ret=-115（操作进行中）为单次结果，样本过少，无法判断是否存在网络异常。",
+            "refs": [
+              "E23"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": true,
+      "first_after_pick_s": 1.009,
+      "alert_after_inject_s": 29.525,
+      "agent_cgroup_end_mib": 27.46
+    },
+    {
+      "node": 62,
+      "case": 4,
+      "r": 2,
+      "started": "2026-12-12T15:21:57+0800",
+      "picked": 1.275,
+      "first": 2.286,
+      "inject": 2.538,
+      "analyzing": 31.815,
+      "alert": 32.067,
+      "duration": 32.067,
+      "exit": 0,
+      "cpu_pct": 2.68,
+      "tx_kib": 1253.29,
+      "session": "session-b94s7pus",
+      "status": "complete",
+      "events": 2340,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {
+          "MEM_PRESSURE": 1
+        },
+        "lock": {},
+        "net": {}
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 1,
+        "lock": 0,
+        "net": 0
+      },
+      "bytes": 1120288,
+      "target": "mem",
+      "events_sha256": "62db2ead4c23ae40c00f4d2e9b455c30ec27364aad5232cd50b308e9b384883e",
+      "rule_evidence": [
+        {
+          "scene": "mem",
+          "type": "MEM_PRESSURE",
+          "root": "进程 stress-ng-vm(pid 1016) 工作集增长使缺页路径高频执行（峰值 16859 次/秒 = 基线 1000 的 16.9 倍），内存访问路径持续触发缺页"
+        }
+      ],
+      "rule_target_hit": true,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 4.34,
+        "scenes": [
+          "syscall",
+          "lock",
+          "cpu"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3 进程（pid 651）的系统调用尾部延迟显著偏高且错误率窗口内多次超过四成，可能与其自身调用路径或对端/资源返回错误有关；但末行样本调用均值仅约 1.1µs，说明高延迟集中在少数尖峰而非所有调用，具体机制未定。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "python3（pid 651，tid 1006）锁等待时长均值约 140ms 且跨四个窗口持续，但 waiter_count 均值约 1.0、峰值仅 4，缺少明确竞争证据；也可能是持锁方长时间占用的副作用，当前不能判定为锁争用。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "CPU 侧仅见 stress-ng-vm（pid 1016）与 io_latency（pid 996）的短时峰值，runq 等待均值约 0.5ms 且后续窗口回落，尚不足以证明持续就绪排队或核占用异常。",
+            "refs": [
+              "E7",
+              "E8",
+              "E11"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 1.011,
+      "alert_after_inject_s": 29.529,
+      "agent_cgroup_end_mib": 27.37
+    },
+    {
+      "node": 62,
+      "case": 6,
+      "r": 2,
+      "started": "2026-12-12T15:22:30+0800",
+      "picked": 0.517,
+      "first": 1.281,
+      "inject": 1.784,
+      "analyzing": 31.041,
+      "alert": 31.293,
+      "duration": 31.293,
+      "exit": 0,
+      "cpu_pct": 2.92,
+      "tx_kib": 1325.75,
+      "session": "session-7mx9m3l4",
+      "status": "complete",
+      "events": 2879,
+      "error": null,
+      "read_errors": 0,
+      "incomplete": [],
+      "errors": [],
+      "alerts": {
+        "syscall": {},
+        "cpu": {},
+        "io": {},
+        "mem": {},
+        "lock": {},
+        "net": {
+          "NET_LATENCY": 1
+        }
+      },
+      "paths": {
+        "syscall": 0,
+        "cpu": 0,
+        "io": 0,
+        "mem": 0,
+        "lock": 0,
+        "net": 1
+      },
+      "bytes": 1183477,
+      "target": "net",
+      "events_sha256": "4f08e352f8ea19c78b9c7f6c3b27096e6c849c08e92aaeaef690ae8664d13003",
+      "rule_evidence": [
+        {
+          "scene": "net",
+          "type": "NET_LATENCY",
+          "root": "进程 python3(pid 1054) 与 127.0.0.1:5353 的UDP 查询往返平均 399.2 ms（448 次/连续 4 窗），指向服务端处理慢或网络路径劣化"
+        }
+      ],
+      "rule_target_hit": true,
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 9.0,
+        "scenes": [
+          "lock",
+          "syscall",
+          "cpu",
+          "io",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "lock",
+            "text": "疑似存在一次极长的锁等待（约24秒），同窗口原始样本 ret=-110 提示可能以超时返回结束；但仅单次峰值、waiter_count 峰值仅4，无法确认是持锁方长时间占用还是等待方被调度/超时机制拉长，因果关系未定。",
+            "refs": [
+              "E20",
+              "E21",
+              "E22"
+            ]
+          },
+          {
+            "scene": "syscall",
+            "text": "疑似存在尾延迟与错误率升高：p99 上界峰值约3.76s、错误率单窗峰值约0.44、均值延迟逐窗上升；但三项峰值分别来自不同 pid（651/1054），且末行原始样本延迟仅微秒级，可能是零星异常而非进程级持续问题。",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq_p99 上界约1.97ms 与 offcpu 完成时长峰值约17.4s 分别来自不同对象（rcu_sched 与 python3），缺少同对象跨窗持续证据，不足以认定 CPU 就绪排队或核占用异常。",
+            "refs": [
+              "E8",
+              "E10",
+              "E11"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "疑似有 jbd2/sda-8 的单次写入延迟与队列峰值（约1.97ms/1.90ms），但仅18个样本且峰值集中在一个窗口，无法判断是否设备级持续高延迟。",
+            "refs": [
+              "E12",
+              "E13",
+              "E14"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "早期窗口出现单次大映射（约973MB）与缺页峰值约1534次/秒（pid 1054），之后窗口几乎为零，更像初始化或一次性分配，未见反复缺页或回收/OOM 证据。",
+            "refs": [
+              "E15",
+              "E18",
+              "E19"
+            ]
+          }
+        ]
+      },
+      "blind_target_mentioned": false,
+      "first_after_pick_s": 0.764,
+      "alert_after_inject_s": 29.509,
+      "agent_cgroup_end_mib": 27.45
+    }
+  ],
+  "demo": [
+    {
+      "name": "OSMedic-B",
+      "session": "session-x1j8wfx8",
+      "status": "complete",
+      "events": 29035,
+      "read_errors": 0,
+      "alerts": {
+        "syscall": [
+          "SYSCALL_HOTSPOT"
+        ],
+        "cpu": [
+          "CPU_HOG",
+          "SCHED_DELAY",
+          "SCHED_DELAY"
+        ],
+        "io": [],
+        "mem": [],
+        "lock": [
+          "LOCK_CONTENTION"
+        ],
+        "net": []
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 11.5,
+        "scenes": [
+          "syscall",
+          "cpu",
+          "lock",
+          "io",
+          "net",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "疑似存在高频系统调用负载：pid 1047（syscall_bomb）在约 750–770s 窗口内调用速率与调用次数达到数十万/秒量级，明显偏离其余窗口的百至数千量级；随后骤降，可能为该进程集中爆发后退出或受限。该峰值仅来自单一对象局部窗口，跨场景持续性不确定。",
+            "refs": [
+              "E1",
+              "E2"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "疑似就绪排队压力：runq_samples 在约 800–820s 升至 6823/5721/5565，runq_wait_ms 峰值约 518ms 出现在 770–790s，且 cpu_percent 峰值 100% 关联 pid 1047。排队样本峰值主体标记为调度器（pid 0），等待峰值主体为 pid 1057（stress-ng-cpu），两者非同一对象，需区分是短时并发还是持续过载。",
+            "refs": [
+              "E9",
+              "E11",
+              "E7"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "疑似锁竞争加剧：lock 采样密度在 800–820s 显著上升（9222/9914/4258），waiter_count 峰值升至 7，主体为 pid 1067（lock_bomb）；同时 pid 654 的 python3 线程存在约 150ms 量级等待。等待时长不等于持锁时长，是否形成真实阻塞影响需结合并发度确认。",
+            "refs": [
+              "E20",
+              "E22",
+              "E21"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "疑似存在单次块设备 I/O 延迟与排队尖峰（E12 峰值约 2.87ms、E13 约 1.18ms，主体 kworker/u4:28，major 8），但样本仅 54 且尖峰集中在 780s 与 810s 两个窗口，无法判断持续性；该数据不足以证明设备层面异常。",
+            "refs": [
+              "E12",
+              "E13"
+            ]
+          },
+          {
+            "scene": "net",
+            "text": "疑似少量连接延迟抬升：pid 654 在约 800–820s 的时长峰值约 1.6–2.4ms（端口 8766），但样本 131、峰值仅出现在个别窗口，且末条原始记录返回 -115，可能为等待超时或信号中断，不能据此确定网络异常。",
+            "refs": [
+              "E23"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "证据不足：RSS 峰值在全部窗口恒定为约 26968064 字节（E16），faults 峰值仅间歇出现（E15、E17），大页映射仅 770s 与 800s 两窗出现且主体为 pid 1067（E18、E19）。单次映射与间歇缺页不足以证明内存回收或 OOM 压力。",
+            "refs": [
+              "E16",
+              "E18"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "OSMedic-C",
+      "session": "session-1d9iwqpj",
+      "status": "complete",
+      "events": 9257,
+      "read_errors": 0,
+      "alerts": {
+        "syscall": [
+          "SYSCALL_ERROR_STORM",
+          "SYSCALL_SLOW"
+        ],
+        "cpu": [],
+        "io": [
+          "IO_JITTER",
+          "IO_JITTER"
+        ],
+        "mem": [
+          "MEM_PRESSURE"
+        ],
+        "lock": [],
+        "net": [
+          "NET_LATENCY"
+        ]
+      },
+      "blind": {
+        "status": "ok",
+        "model": "deepseek-v4.1-flash",
+        "seconds": 10.12,
+        "scenes": [
+          "syscall",
+          "lock",
+          "io",
+          "net",
+          "cpu",
+          "mem"
+        ],
+        "hypotheses": [
+          {
+            "scene": "syscall",
+            "text": "python3(pid 651) 的 syscall 均值延迟在多窗持续抬升，且错误率长期偏高、p99 多次出现秒级尖峰，疑似该进程反复的调用失败与阻塞性返回（如超时类错误）共同抬高延迟；但缺乏系统调用类型与返回码分布，无法确定具体系统调用或根因",
+            "refs": [
+              "E3",
+              "E4",
+              "E6"
+            ]
+          },
+          {
+            "scene": "lock",
+            "text": "pid 1138(tid 1138) 出现一次约 24.2s 的锁相关离 CPU 等待，但其余窗口峰值稳定在约 151–154ms，属单次事件；持锁者与竞争强度不明，不能认定为持续锁竞争异常",
+            "refs": [
+              "E20",
+              "E21"
+            ]
+          },
+          {
+            "scene": "io",
+            "text": "750–770s 窗口存在约 28–33ms 的 I/O 完成延迟峰值且样本集中，之后样本量骤降至个位数，可能是早期批量 I/O 或采样偏差；不能据此认定设备或队列持续异常",
+            "refs": [
+              "E12",
+              "E13"
+            ]
+          },
+          {
+            "scene": "net",
+            "text": "800–820s 窗口出现约 404ms 的高延迟突发，样本集中在此时段，端口信息指向 pid 1138 的 5353 端口通信；可能为瞬时网络阻塞或超时重试，但缺乏端口级延迟分布与重传统计",
+            "refs": [
+              "E23"
+            ]
+          },
+          {
+            "scene": "cpu",
+            "text": "runq 等待 p99 峰值最高约 2.1ms、runq_samples 在早期窗口较高，cpu_hog 与 stress-ng-vm 出现单核占用突增，但均为单对象短时峰值；与 syscall 长尾时间窗部分重合，关联性不确定",
+            "refs": [
+              "E8",
+              "E9"
+            ]
+          },
+          {
+            "scene": "mem",
+            "text": "stress-ng-vm(pid 1128) 在 770–800s 窗口出现每秒约 1.6 万次缺页与 RSS 高峰至约 77MB，随后缺页回落至接近 0，属单对象阶段性行为，未见 OOM 或回收证据，不足以证明持续内存压力",
+            "refs": [
+              "E15",
+              "E16"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "label": "OSMedic-B",
+      "scene": "cpu",
+      "delay": 9,
+      "blocked": 8.88,
+      "offline": null,
+      "trace": [
+        [
+          0.01,
+          true,
+          "running",
+          0
+        ],
+        [
+          8.65,
+          true,
+          "running",
+          11
+        ],
+        [
+          19.81,
+          true,
+          "running",
+          132
+        ],
+        [
+          20.72,
+          true,
+          "running",
+          154
+        ],
+        [
+          21.63,
+          true,
+          "running",
+          165
+        ],
+        [
+          22.54,
+          true,
+          "running",
+          176
+        ],
+        [
+          23.9,
+          true,
+          "running",
+          187
+        ],
+        [
+          24.82,
+          true,
+          "complete",
+          198
+        ]
+      ],
+      "session": "session-uo9stssx",
+      "status": "complete",
+      "read_errors": 0,
+      "error": null,
+      "rows": 198,
+      "scenes": {
+        "cpu": 198
+      },
+      "state": false
+    },
+    {
+      "label": "OSMedic-C",
+      "scene": "mem",
+      "delay": 101,
+      "blocked": 9.34,
+      "offline": 38.87,
+      "trace": [
+        [
+          0.01,
+          true,
+          "running",
+          0
+        ],
+        [
+          9.1,
+          true,
+          "running",
+          1
+        ],
+        [
+          38.87,
+          false,
+          "running",
+          1
+        ],
+        [
+          98.72,
+          false,
+          "analyzing",
+          1
+        ],
+        [
+          99.18,
+          false,
+          "failed",
+          1
+        ]
+      ],
+      "session": "session-au6_dsbu",
+      "status": "failed",
+      "read_errors": 0,
+      "error": "agent · 采集端失联或任务超时，已保留收到的记录",
+      "rows": 1,
+      "scenes": {
+        "mem": 1
+      },
+      "state": true
+    }
+  ],
+  "duplicate": {
+    "retries": 2,
+    "bytes": 1572,
+    "copies": 1,
+    "session": "session-42lw6xne",
+    "events": 132,
+    "status": "complete"
+  },
+  "repair": [
+    {
+      "session": "session-qohs7sos",
+      "kind": "nice",
+      "no_confirm_blocked": true,
+      "initial": 0,
+      "changed": 5,
+      "final": 0,
+      "measurement": {
+        "before": {
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "seconds": 1.001,
+          "cpu_pct": 48.97,
+          "runq_ms": 500.698,
+          "minor_faults": 0
+        },
+        "after": {
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "seconds": 1.015,
+          "cpu_pct": 24.63,
+          "runq_ms": 754.327,
+          "minor_faults": 0
+        },
+        "change_pct": 50.66,
+        "evaluated_metric": "runq_ms"
+      },
+      "undo": {
+        "before": {
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "seconds": 1.0,
+          "cpu_pct": 23.99,
+          "runq_ms": 747.23,
+          "minor_faults": 0
+        },
+        "after": {
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "seconds": 1.0,
+          "cpu_pct": 49.99,
+          "runq_ms": 500.017,
+          "minor_faults": 0
+        },
+        "change_pct": -33.08,
+        "evaluated_metric": "runq_ms"
+      }
+    },
+    {
+      "session": "session-qohs7sos",
+      "kind": "ionice",
+      "no_confirm_blocked": true,
+      "initial": "none：优先级 0",
+      "changed": "idle",
+      "final": "none：优先级 0",
+      "measurement": {
+        "before": {
+          "read_bytes": 12582912,
+          "write_bytes": 0,
+          "seconds": 1.0,
+          "cpu_pct": 11.0,
+          "runq_ms": 2.969,
+          "minor_faults": 0
+        },
+        "after": {
+          "read_bytes": 12582912,
+          "write_bytes": 0,
+          "seconds": 1.0,
+          "cpu_pct": 9.0,
+          "runq_ms": 2.052,
+          "minor_faults": 0
+        },
+        "change_pct": 0.0,
+        "evaluated_metric": "read_bytes"
+      },
+      "undo": {
+        "before": {
+          "read_bytes": 12582912,
+          "write_bytes": 0,
+          "seconds": 1.0,
+          "cpu_pct": 10.0,
+          "runq_ms": 23.871,
+          "minor_faults": 0
+        },
+        "after": {
+          "read_bytes": 12582912,
+          "write_bytes": 0,
+          "seconds": 1.0,
+          "cpu_pct": 9.0,
+          "runq_ms": 0.288,
+          "minor_faults": 0
+        },
+        "change_pct": 0.0,
+        "evaluated_metric": "read_bytes"
+      }
+    }
+  ],
+  "summary": {
+    "total_events": 84070,
+    "positive": 12,
+    "control": 4,
+    "rule_hits": 12,
+    "control_with_rule_alerts": 0,
+    "agent_target_mentioned": 9,
+    "control_with_agent_findings": 4,
+    "agent_seconds_median": 7.015000000000001,
+    "duration": {
+      "min": 31.074,
+      "median": 32.0685,
+      "max": 38.631
+    },
+    "first": {
+      "min": 1.268,
+      "median": 2.2805,
+      "max": 8.624
+    },
+    "first_after_pick_s": {
+      "min": 0.764,
+      "median": 1.008,
+      "max": 1.011
+    },
+    "alert_after_inject_s": {
+      "min": 29.286,
+      "median": 29.527,
+      "max": 29.79
+    },
+    "cpu_pct": {
+      "min": 2.18,
+      "median": 2.88,
+      "max": 23.41
+    },
+    "agent_cgroup_end_mib": {
+      "min": 26.28,
+      "median": 27.17,
+      "max": 31.98
+    },
+    "tx_kib": {
+      "min": 1141.52,
+      "median": 1261.855,
+      "max": 10688.83
+    },
+    "non_target_scene_mentions_across_positive_cases": 40
+  }
+}

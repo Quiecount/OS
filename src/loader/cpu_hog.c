@@ -154,6 +154,8 @@ static int emit_window(int fd, FILE *out, unsigned int top,
             fprintf(out, "{\"scene\":\"cpu\",\"ts_ns\":%llu,\"pid\":%u,\"uid\":%u,\"comm\":",
                     (unsigned long long)monitor_now_ns(CLOCK_MONOTONIC), r->pid, r->stats.uid);
             monitor_json_string(out, r->stats.comm);
+            if (r->process_start_ticks)
+                fprintf(out, ",\"process_start_ticks\":%llu", r->process_start_ticks);
             fputs(",\"schema_version\":1,\"event\":\"cpu_metric\",\"window\":{\"start\":", out);
             monitor_json_string(out, start);
             fputs(",\"end\":", out);
@@ -254,6 +256,7 @@ int main(int argc, char **argv)
     static const struct option options[] = {
         {"output", required_argument, NULL, 'o'},
         {"interval", required_argument, NULL, 'i'},
+        {"interval-ms", required_argument, NULL, 'I'},
         {"duration", required_argument, NULL, 'd'},
         {"top", required_argument, NULL, 't'},
         {"baseline-p99-us", required_argument, NULL, 'b'},
@@ -261,7 +264,7 @@ int main(int argc, char **argv)
         {0, 0, 0, 0},
     };
     const char *path = "-";
-    unsigned int interval = 1, duration = 0, top = 10, baseline = 1000;
+    unsigned int interval_ms = 1000, duration = 0, top = 10, baseline = 1000;
     struct cpu_hog_bpf *skel = NULL;
     FILE *out = stdout;
     char start[48], end[48];
@@ -270,12 +273,19 @@ int main(int argc, char **argv)
     while ((opt = getopt_long(argc, argv, "o:i:d:t:b:h", options, NULL)) != -1) {
         switch (opt) {
         case 'o': path = optarg; break;
-        case 'i': if (parse_positive(optarg, &interval)) return 2; break;
+        case 'i':
+            if (parse_positive(optarg, &interval_ms)) return 2;
+            interval_ms *= 1000;
+            break;
+        case 'I':
+            if (parse_positive(optarg, &interval_ms) ||
+                (interval_ms != 500 && interval_ms != 1000)) return 2;
+            break;
         case 'd': if (strcmp(optarg, "0") && parse_positive(optarg, &duration)) return 2; break;
         case 't': if (parse_positive(optarg, &top)) return 2; break;
         case 'b': if (parse_positive(optarg, &baseline)) return 2; break;
         case 'h':
-            fputs("cpu_hog [-o FILE|-] [-i SEC] [-d SEC] [-t TOP] [--baseline-p99-us US]\n", stderr);
+            fputs("cpu_hog [-o FILE|-] [-i SEC | --interval-ms 500|1000] [-d SEC] [-t TOP] [--baseline-p99-us US]\n", stderr);
             return 0;
         default: return 2;
         }
@@ -295,8 +305,8 @@ int main(int argc, char **argv)
         fputs("无法加载或挂载 sched tracepoint（需要 root、BTF 和 sched_switch/sched_wakeup）。\n", stderr);
         goto done;
     }
-    fprintf(stderr, "cpu_hog 已启动；每 %u 秒汇总，runqlat P99 基线 %u us。\n",
-            interval, baseline);
+    fprintf(stderr, "cpu_hog 已启动；每 %u 毫秒汇总，runqlat P99 基线 %u us。\n",
+            interval_ms, baseline);
     begin = last = monitor_now_ns(CLOCK_MONOTONIC);
     struct cpu_row *initial = calloc(MAX_ROWS, sizeof(*initial));
     size_t initial_count = 0;
@@ -307,7 +317,7 @@ int main(int argc, char **argv)
     monitor_timestamp(start, sizeof(start));
     while (!monitor_stop) {
         uint64_t now;
-        monitor_wait_until(last + (uint64_t)interval * 1000000000ULL);
+        monitor_wait_until(last + (uint64_t)interval_ms * 1000000ULL);
         now = monitor_now_ns(CLOCK_MONOTONIC);
         if (now <= last) break;
         monitor_timestamp(end, sizeof(end));

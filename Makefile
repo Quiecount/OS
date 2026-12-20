@@ -9,10 +9,12 @@
 BUILD  := build
 CLANG  ?= clang
 CC     ?= gcc
+CFLAGS ?= -O2 -g -Wall
 BPFTOOL ?= bpftool
 
 # 自动发现 src/probes/ 下全部探针源码，一一编译成 BPF 目标
-BPF_OBJS := $(patsubst src/probes/%.bpf.c,$(BUILD)/%.bpf.o,$(wildcard src/probes/*.bpf.c))
+CORE_PROBES := execsnoop syscall_hotspot cpu_hog lock_contention net_latency io_latency mem_pressure
+BPF_OBJS := $(addprefix $(BUILD)/,$(addsuffix .bpf.o,$(CORE_PROBES)))
 
 # 故障注入用 C 程序（纯用户态）
 # lock_bomb：原名 lock_contention，让位给场景5 加载器 build/lock_contention（见开发指南_场景5 §3.3）
@@ -38,7 +40,7 @@ $(BUILD)/%.bpf.o: src/probes/%.bpf.c src/events.h src/vmlinux.h
 	$(CLANG) -O2 -g -target bpf -Isrc -Isrc/common -c $< -o $@
 
 # 探针① 的用户态加载器（其余场景加载器按此模板在阶段 2 补齐）
-$(BUILD)/execsnoop.o: src/loader/execsnoop.c src/events.h
+$(BUILD)/execsnoop.o: src/loader/execsnoop.c src/events.h src/loader/json_output.h
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall -Isrc -c $< -o $@
 
@@ -110,6 +112,60 @@ $(BUILD)/futex_bomb: tests/futex_bomb.c
 $(BUILD)/net_connect: tests/net_connect.c
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall $< -o $@
+
+.PHONY: check fault-tools check-verifier check-stage1
+check: all quality-unit
+
+fault-tools: $(FAULT_BINS)
+
+$(BUILD):
+	mkdir -p $@
+
+.PHONY: quality-tools quality-unit
+quality-tools: check $(BUILD)/syscall_bomb $(BUILD)/quality-workload $(BUILD)/quality-reference
+
+quality-unit: $(BUILD)/test-window-merge $(BUILD)/test-latency-hist $(BUILD)/test-cpu-rules $(BUILD)/test-runq-sparse $(BUILD)/test-extended-rules
+	./$(BUILD)/test-window-merge
+	./$(BUILD)/test-latency-hist
+	./$(BUILD)/test-cpu-rules
+	./$(BUILD)/test-runq-sparse
+	./$(BUILD)/test-extended-rules
+
+$(BUILD)/test-extended-rules: tests/test-extended-rules.c src/common/extended_rules.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
+
+$(BUILD)/test-runq-sparse: tests/test-runq-sparse.c src/common/runq_sparse.h src/common/cpu_rules.h src/common/osmedic.h src/common/latency_hist.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
+
+$(BUILD)/test-cpu-rules: tests/test-cpu-rules.c src/common/cpu_rules.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
+
+$(BUILD)/test-window-merge: tests/test-window-merge.c src/common/window_merge.h src/common/osmedic.h src/common/latency_hist.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
+
+$(BUILD)/test-latency-hist: tests/test-latency-hist.c src/common/latency_hist.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -Isrc/common $< -o $@
+
+$(BUILD)/quality-workload: tests/quality-workload.c | $(BUILD)
+	$(CC) $(CFLAGS) -Wextra -Werror -pthread $< -o $@
+
+$(BUILD)/quality-reference: tests/quality-reference.c $(BUILD)/quality_reference.skel.h
+	$(CC) $(CFLAGS) -Wextra -Werror -I$(BUILD) $< -o $@ -lbpf -lelf -lz
+
+$(BUILD)/verifier_lab: src/loader/verifier_lab.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS)  $< $(LDFLAGS) -o $@ -lbpf -lelf -lz
+
+check-verifier: $(BUILD)/verifier_lab
+	PYTHONDONTWRITEBYTECODE=1 python3 tests/verifier_lab.py
+
+check-stage1:
+	PYTHONDONTWRITEBYTECODE=1 python3 tests/stage1_acceptance.py
 
 clean:
 	rm -rf $(BUILD) src/vmlinux.h

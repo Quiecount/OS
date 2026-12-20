@@ -29,7 +29,7 @@ int trace_execve(struct trace_event_raw_sys_enter *ctx)
     // 先在 ringbuf 里预留一块内存，直接往里填（避免栈上构造再拷贝的开销）
     struct ev_exec *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
     if (!e)
-        return 0;   // ringbuf 满：丢弃本事件（用户态可感知丢帧）
+        return 0;   // ringbuf 满：本次事件不提交
     __builtin_memset(e, 0, sizeof(*e));  // reserve 不清零，防泄露内核残留字节
 
     // 三个内核预注册的 helper：取当前进程的 pid / uid / 进程名（统一放 ev_common 头）

@@ -1,0 +1,4769 @@
+{
+  "base_commit": "617582c32a876b28aa883f69f18116a6c9425e99",
+  "diagnostic": {
+    "stress": {
+      "before": {
+        "trials": 6,
+        "alert_trials": 0,
+        "first_alert_s_median": null,
+        "fio_completion_p99_ns_median": 6782976.0,
+        "highest_window_aio_p99_ns_median": null,
+        "aio_samples": 0,
+        "codes": []
+      },
+      "after": {
+        "trials": 6,
+        "alert_trials": 6,
+        "first_alert_s_median": 0.992697452,
+        "fio_completion_p99_ns_median": 7471104.0,
+        "highest_window_aio_p99_ns_median": 8651500.0,
+        "aio_samples": 179996,
+        "codes": [
+          "IO_AIO_REAP_DELAY"
+        ]
+      }
+    },
+    "saturation": {
+      "before": {
+        "trials": 6,
+        "alert_trials": 1,
+        "first_alert_s_median": 3.540679872,
+        "fio_completion_p99_ns_median": 17956864.0,
+        "highest_window_aio_p99_ns_median": null,
+        "aio_samples": 0,
+        "codes": [
+          "IO_SERVICE_DELAY"
+        ]
+      },
+      "after": {
+        "trials": 6,
+        "alert_trials": 6,
+        "first_alert_s_median": 0.9943344759999999,
+        "fio_completion_p99_ns_median": 19529728.0,
+        "highest_window_aio_p99_ns_median": 23069000.0,
+        "aio_samples": 76430,
+        "codes": [
+          "IO_AIO_REAP_DELAY"
+        ]
+      }
+    },
+    "normal": {
+      "before": {
+        "trials": 6,
+        "alert_trials": 0,
+        "first_alert_s_median": null,
+        "fio_completion_p99_ns_median": 1378304.0,
+        "highest_window_aio_p99_ns_median": null,
+        "aio_samples": 0,
+        "codes": []
+      },
+      "after": {
+        "trials": 6,
+        "alert_trials": 0,
+        "first_alert_s_median": null,
+        "fio_completion_p99_ns_median": 761856.0,
+        "highest_window_aio_p99_ns_median": 33000.0,
+        "aio_samples": 4952,
+        "codes": []
+      }
+    }
+  },
+  "performance": {
+    "bench": {
+      "before": {
+        "pairs": 6,
+        "invalid_pairs": 0,
+        "unit": "IOPS",
+        "off_rate_median": 11997.00075,
+        "on_rate_median": 11996.875780999999,
+        "paired_throughput_loss_pct": [
+          0.0020833373707951353,
+          0.0,
+          0.006250003776975266,
+          0.0,
+          0.0020833373707951353,
+          0.0
+        ],
+        "median_throughput_loss_pct": 0.0010416686853975676,
+        "io_paired_p99_shift_pct": [
+          48.36601307189543,
+          265.6441717791411,
+          5.464480874316946,
+          12.73885350318471,
+          -25.806451612903224,
+          36.46408839779005
+        ],
+        "median_io_p99_shift_pct": 24.601470950487382,
+        "collector_cpu_one_core_pct_median": 4.73588748225444,
+        "collector_rss_kib_max": 21596,
+        "incomplete_collector_runs": 0
+      },
+      "after": {
+        "pairs": 6,
+        "invalid_pairs": 0,
+        "unit": "IOPS",
+        "off_rate_median": 11997.00075,
+        "on_rate_median": 11996.750812,
+        "paired_throughput_loss_pct": [
+          0.0020833373707951353,
+          0.060395328390716596,
+          0.0,
+          0.0,
+          0.0020833373707951353,
+          0.6312499980463793
+        ],
+        "median_throughput_loss_pct": 0.0020833373707951353,
+        "io_paired_p99_shift_pct": [
+          157.51633986928107,
+          70.5521472392638,
+          13.114754098360649,
+          45.85987261146496,
+          -3.686635944700456,
+          246.96132596685084
+        ],
+        "median_io_p99_shift_pct": 58.206009925364384,
+        "collector_cpu_one_core_pct_median": 6.1333453179505,
+        "collector_rss_kib_max": 25288,
+        "incomplete_collector_runs": 0
+      },
+      "after_vs_before_loss_pct": 0.0,
+      "after_vs_before_fio_p99_shift_pct": 29.596097834859805,
+      "after_aio_incomplete_windows": 0
+    },
+    "uncapped": {
+      "before": {
+        "pairs": 6,
+        "invalid_pairs": 0,
+        "unit": "IOPS",
+        "off_rate_median": 18127.218195499998,
+        "on_rate_median": 15188.702824,
+        "paired_throughput_loss_pct": [
+          15.808932895366057,
+          11.229051812178747,
+          15.756371157015037,
+          12.877393757679357,
+          23.030109792340305,
+          18.006296757155184
+        ],
+        "median_throughput_loss_pct": 15.782652026190547,
+        "io_paired_p99_shift_pct": [
+          -20.88353413654619,
+          -7.567567567567568,
+          67.54966887417217,
+          -32.44274809160306,
+          190.04739336492892,
+          36.12903225806452
+        ],
+        "median_io_p99_shift_pct": 14.280732345248476,
+        "collector_cpu_one_core_pct_median": 6.063365170754014,
+        "collector_rss_kib_max": 23660,
+        "incomplete_collector_runs": 0
+      },
+      "after": {
+        "pairs": 6,
+        "invalid_pairs": 0,
+        "unit": "IOPS",
+        "off_rate_median": 18127.218195499998,
+        "on_rate_median": 14218.945264,
+        "paired_throughput_loss_pct": [
+          22.02059694146926,
+          21.142927670435142,
+          23.3840666482497,
+          16.44142849089507,
+          24.410835091438308,
+          20.706635808599405
+        ],
+        "median_throughput_loss_pct": 21.581762305952203,
+        "io_paired_p99_shift_pct": [
+          -22.489959839357432,
+          5.405405405405395,
+          33.11258278145694,
+          -27.862595419847324,
+          56.398104265402836,
+          37.41935483870969
+        ],
+        "median_io_p99_shift_pct": 19.25899409343117,
+        "collector_cpu_one_core_pct_median": 7.255022683863427,
+        "collector_rss_kib_max": 21592,
+        "incomplete_collector_runs": 0
+      },
+      "after_vs_before_loss_pct": 5.734441270993451,
+      "after_vs_before_fio_p99_shift_pct": -0.5412947771068322,
+      "after_aio_incomplete_windows": 0
+    }
+  },
+  "raw": [
+    {
+      "name": "diag-saturation-1-before",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2166,
+      "start_ns": 368108461947,
+      "end_ns": 371430513524,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3456368640,
+        "total_ios": 13185,
+        "iops": 4393.535488,
+        "bw_bytes": 1151738967,
+        "runtime": 3001,
+        "completion_p99_ns": 16580608,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.12135,
+          "32": 0.2427,
+          ">=64": 99.522184
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19416,
+      "collector_mean_one_core_percent": 3.104548342485226,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3456368640,
+            "samples": 13185
+          }
+        },
+        "max_p99_upper_ns": 2622000,
+        "queue_samples": 13185,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 17
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-1-after",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2174,
+      "start_ns": 371755364051,
+      "end_ns": 375087012447,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3364093952,
+        "total_ios": 12833,
+        "iops": 4276.241253,
+        "bw_bytes": 1120990987,
+        "runtime": 3001,
+        "completion_p99_ns": 19529728,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.124679,
+          "32": 0.249357,
+          ">=64": 99.509078
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17552,
+      "collector_mean_one_core_percent": 3.714210956593119,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3364093952,
+            "samples": 12833
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 12833,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 5
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.98413602,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 12833,
+        "highest_window_p99_ns": 27263000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-normal-1-after",
+      "scene": "io",
+      "mode": "steady",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2182,
+      "start_ns": 375613743487,
+      "end_ns": 378941777371,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 29556736,
+        "total_ios": 451,
+        "iops": 150.283239,
+        "bw_bytes": 9848962,
+        "runtime": 3001,
+        "completion_p99_ns": 716800,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19424,
+      "collector_mean_one_core_percent": 1.2395007323525002,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 29556736,
+            "samples": 451
+          }
+        },
+        "max_p99_upper_ns": 984000,
+        "queue_samples": 451,
+        "queue_p99_max_ns": 54000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 451,
+        "highest_window_p99_ns": 33000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-1-before",
+      "scene": "io",
+      "mode": "steady",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2191,
+      "start_ns": 379311381869,
+      "end_ns": 382651190165,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 29491200,
+        "total_ios": 450,
+        "iops": 149.950017,
+        "bw_bytes": 9827124,
+        "runtime": 3001,
+        "completion_p99_ns": 3129344,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19412,
+      "collector_mean_one_core_percent": 1.2350063616551634,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 29491200,
+            "samples": 450
+          }
+        },
+        "max_p99_upper_ns": 3933000,
+        "queue_samples": 450,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "normal"
+    },
+    {
+      "name": "diag-stress-1-after",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2200,
+      "start_ns": 382951209126,
+      "end_ns": 386277402832,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122875904,
+        "total_ios": 29999,
+        "iops": 9996.334555,
+        "bw_bytes": 40944986,
+        "runtime": 3001,
+        "completion_p99_ns": 11730944,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 20.277343,
+          "2": 29.857662,
+          "4": 9.026968,
+          "8": 2.150072,
+          "16": 1.386713,
+          "32": 1.770059,
+          ">=64": 35.531184
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19504,
+      "collector_mean_one_core_percent": 5.89054588260077,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122605568,
+            "samples": 29932
+          }
+        },
+        "max_p99_upper_ns": 2098000,
+        "queue_samples": 29932,
+        "queue_p99_max_ns": 11000,
+        "max_queue_depth": 32
+      },
+      "status": "ok",
+      "alerts": 3,
+      "first_alert_s": 0.992309248,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 29999,
+        "highest_window_p99_ns": 12583000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "stress"
+    },
+    {
+      "name": "diag-stress-1-before",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2208,
+      "start_ns": 386736023755,
+      "end_ns": 390059442042,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122875904,
+        "total_ios": 29999,
+        "iops": 9996.334555,
+        "bw_bytes": 40944986,
+        "runtime": 3001,
+        "completion_p99_ns": 7307264,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 26.490883,
+          "2": 38.677956,
+          "4": 18.057269,
+          "8": 4.163472,
+          "16": 1.980066,
+          "32": 1.996733,
+          ">=64": 8.633621
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19456,
+      "collector_mean_one_core_percent": 4.654378605509538,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122875904,
+            "samples": 29999
+          }
+        },
+        "max_p99_upper_ns": 492000,
+        "queue_samples": 29999,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 21
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "stress"
+    },
+    {
+      "name": "diag-saturation-2-before",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2233,
+      "start_ns": 390322744950,
+      "end_ns": 393659553867,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3436969984,
+        "total_ios": 13111,
+        "iops": 4368.877041,
+        "bw_bytes": 1145274903,
+        "runtime": 3001,
+        "completion_p99_ns": 17956864,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.122035,
+          "32": 0.24407,
+          ">=64": 99.519487
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19412,
+      "collector_mean_one_core_percent": 3.0902023419685585,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3436969984,
+            "samples": 13111
+          }
+        },
+        "max_p99_upper_ns": 1967000,
+        "queue_samples": 13111,
+        "queue_p99_max_ns": 19000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-2-after",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2242,
+      "start_ns": 393956369170,
+      "end_ns": 397274340932,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3352035328,
+        "total_ios": 12787,
+        "iops": 4260.913029,
+        "bw_bytes": 1116972785,
+        "runtime": 3001,
+        "completion_p99_ns": 21364736,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.125127,
+          "32": 0.250254,
+          ">=64": 99.507312
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19584,
+      "collector_mean_one_core_percent": 4.040583698506447,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3352035328,
+            "samples": 12787
+          }
+        },
+        "max_p99_upper_ns": 1180000,
+        "queue_samples": 12787,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 5
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.998027223,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 12787,
+        "highest_window_p99_ns": 20972000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-normal-2-after",
+      "scene": "io",
+      "mode": "normal-mid",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2250,
+      "start_ns": 397747580368,
+      "end_ns": 401080600392,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 78643200,
+        "total_ios": 1200,
+        "iops": 399.866711,
+        "bw_bytes": 26205664,
+        "runtime": 3001,
+        "completion_p99_ns": 724992,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19484,
+      "collector_mean_one_core_percent": 1.8567251881380178,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 78643200,
+            "samples": 1200
+          }
+        },
+        "max_p99_upper_ns": 1180000,
+        "queue_samples": 1200,
+        "queue_p99_max_ns": 15000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 1200,
+        "highest_window_p99_ns": 17000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-2-before",
+      "scene": "io",
+      "mode": "normal-mid",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2258,
+      "start_ns": 401504246424,
+      "end_ns": 404834762768,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 78643200,
+        "total_ios": 1200,
+        "iops": 399.866711,
+        "bw_bytes": 26205664,
+        "runtime": 3001,
+        "completion_p99_ns": 798720,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19452,
+      "collector_mean_one_core_percent": 1.5481694785611682,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 78643200,
+            "samples": 1200
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 1200,
+        "queue_p99_max_ns": 99000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "normal"
+    },
+    {
+      "name": "diag-stress-2-before",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2266,
+      "start_ns": 405133604862,
+      "end_ns": 408451342271,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122859520,
+        "total_ios": 29995,
+        "iops": 9995.001666,
+        "bw_bytes": 40939526,
+        "runtime": 3001,
+        "completion_p99_ns": 6193152,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 33.888981,
+          "2": 46.104351,
+          "4": 14.405734,
+          "8": 2.407068,
+          "16": 0.633439,
+          "32": 0.490082,
+          ">=64": 2.070345
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17412,
+      "collector_mean_one_core_percent": 3.419347702440776,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122859520,
+            "samples": 29995
+          }
+        },
+        "max_p99_upper_ns": 459000,
+        "queue_samples": 29995,
+        "queue_p99_max_ns": 7000,
+        "max_queue_depth": 9
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "stress"
+    },
+    {
+      "name": "diag-stress-2-after",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2274,
+      "start_ns": 408775717914,
+      "end_ns": 412095796195,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122880000,
+        "total_ios": 30000,
+        "iops": 9996.667777,
+        "bw_bytes": 40946351,
+        "runtime": 3001,
+        "completion_p99_ns": 10158080,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 25.623333,
+          "2": 37.443333,
+          "4": 13.823333,
+          "8": 2.546667,
+          "16": 1.313333,
+          "32": 1.246667,
+          ">=64": 18.003333
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19576,
+      "collector_mean_one_core_percent": 5.901876324303585,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122880000,
+            "samples": 30000
+          }
+        },
+        "max_p99_upper_ns": 525000,
+        "queue_samples": 30000,
+        "queue_p99_max_ns": 21000,
+        "max_queue_depth": 11
+      },
+      "status": "ok",
+      "alerts": 3,
+      "first_alert_s": 0.990614187,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 30000,
+        "highest_window_p99_ns": 10486000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "stress"
+    },
+    {
+      "name": "diag-saturation-3-after",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2282,
+      "start_ns": 412548718277,
+      "end_ns": 415879380665,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3239313408,
+        "total_ios": 12357,
+        "iops": 4117.627458,
+        "bw_bytes": 1079411332,
+        "runtime": 3001,
+        "completion_p99_ns": 19005440,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.129481,
+          "32": 0.258963,
+          ">=64": 99.490168
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19428,
+      "collector_mean_one_core_percent": 4.334516908367313,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3239313408,
+            "samples": 12357
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 12357,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 9
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.994732533,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 12357,
+        "highest_window_p99_ns": 20972000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-3-before",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2305,
+      "start_ns": 416303992876,
+      "end_ns": 419626903658,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3350724608,
+        "total_ios": 12782,
+        "iops": 4259.246918,
+        "bw_bytes": 1116536023,
+        "runtime": 3001,
+        "completion_p99_ns": 17432576,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.125176,
+          "32": 0.250352,
+          ">=64": 99.507119
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17412,
+      "collector_mean_one_core_percent": 2.7933510148852254,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3350724608,
+            "samples": 12782
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 12782,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 7
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-stress-3-before",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2313,
+      "start_ns": 419901152121,
+      "end_ns": 423220212015,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122875904,
+        "total_ios": 29999,
+        "iops": 9996.334555,
+        "bw_bytes": 40944986,
+        "runtime": 3001,
+        "completion_p99_ns": 4685824,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 33.577786,
+          "2": 45.69819,
+          "4": 14.080469,
+          "8": 1.900063,
+          "16": 0.933364,
+          "32": 1.016701,
+          ">=64": 2.793426
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19544,
+      "collector_mean_one_core_percent": 3.418025687559296,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122875904,
+            "samples": 29999
+          }
+        },
+        "max_p99_upper_ns": 361000,
+        "queue_samples": 29999,
+        "queue_p99_max_ns": 21000,
+        "max_queue_depth": 8
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "stress"
+    },
+    {
+      "name": "diag-stress-3-after",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2321,
+      "start_ns": 423544690401,
+      "end_ns": 426865910030,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122880000,
+        "total_ios": 30000,
+        "iops": 9996.667777,
+        "bw_bytes": 40946351,
+        "runtime": 3001,
+        "completion_p99_ns": 7307264,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 30.433333,
+          "2": 44.616667,
+          "4": 17.256667,
+          "8": 2.73,
+          "16": 0.57,
+          "32": 0.473333,
+          ">=64": 3.92
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19472,
+      "collector_mean_one_core_percent": 5.278839411209654,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122880000,
+            "samples": 30000
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 30000,
+        "queue_p99_max_ns": 23000,
+        "max_queue_depth": 7
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 0.980704399,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 30000,
+        "highest_window_p99_ns": 9438000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "stress"
+    },
+    {
+      "name": "diag-normal-3-before",
+      "scene": "io",
+      "mode": "steady",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2329,
+      "start_ns": 427291154389,
+      "end_ns": 430619820483,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 29491200,
+        "total_ios": 450,
+        "iops": 149.950017,
+        "bw_bytes": 9827124,
+        "runtime": 3001,
+        "completion_p99_ns": 1875968,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19528,
+      "collector_mean_one_core_percent": 0.9294738051833358,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 29491200,
+            "samples": 450
+          }
+        },
+        "max_p99_upper_ns": 4719000,
+        "queue_samples": 450,
+        "queue_p99_max_ns": 123000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-3-after",
+      "scene": "io",
+      "mode": "steady",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2338,
+      "start_ns": 430934800299,
+      "end_ns": 434262950027,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 29556736,
+        "total_ios": 451,
+        "iops": 150.283239,
+        "bw_bytes": 9848962,
+        "runtime": 3001,
+        "completion_p99_ns": 913408,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19484,
+      "collector_mean_one_core_percent": 0.9296030191567529,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 29556736,
+            "samples": 451
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 451,
+        "queue_p99_max_ns": 107000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 451,
+        "highest_window_p99_ns": 123000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-4-before",
+      "scene": "io",
+      "mode": "normal-mid",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2346,
+      "start_ns": 434689357064,
+      "end_ns": 438020290699,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 78643200,
+        "total_ios": 1200,
+        "iops": 399.866711,
+        "bw_bytes": 26205664,
+        "runtime": 3001,
+        "completion_p99_ns": 782336,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17408,
+      "collector_mean_one_core_percent": 1.8576605367564665,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 78659584,
+            "samples": 1204
+          }
+        },
+        "max_p99_upper_ns": 1180000,
+        "queue_samples": 1204,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 5
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-4-after",
+      "scene": "io",
+      "mode": "normal-mid",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2354,
+      "start_ns": 438318178113,
+      "end_ns": 441646118438,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 78643200,
+        "total_ios": 1200,
+        "iops": 399.866711,
+        "bw_bytes": 26205664,
+        "runtime": 3001,
+        "completion_p99_ns": 774144,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19488,
+      "collector_mean_one_core_percent": 1.8592569399877215,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 78643200,
+            "samples": 1200
+          }
+        },
+        "max_p99_upper_ns": 918000,
+        "queue_samples": 1200,
+        "queue_p99_max_ns": 50000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 1200,
+        "highest_window_p99_ns": 17000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "normal"
+    },
+    {
+      "name": "diag-stress-4-after",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2363,
+      "start_ns": 442093380152,
+      "end_ns": 445417299132,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122880000,
+        "total_ios": 30000,
+        "iops": 9996.667777,
+        "bw_bytes": 40946351,
+        "runtime": 3001,
+        "completion_p99_ns": 6848512,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 31.836667,
+          "2": 45.293333,
+          "4": 14.3,
+          "8": 2.9,
+          "16": 1.283333,
+          "32": 1.116667,
+          ">=64": 3.27
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19484,
+      "collector_mean_one_core_percent": 5.274633238205665,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122880000,
+            "samples": 30000
+          }
+        },
+        "max_p99_upper_ns": 492000,
+        "queue_samples": 30000,
+        "queue_p99_max_ns": 9000,
+        "max_queue_depth": 9
+      },
+      "status": "ok",
+      "alerts": 2,
+      "first_alert_s": 0.996190225,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 30000,
+        "highest_window_p99_ns": 7341000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "stress"
+    },
+    {
+      "name": "diag-stress-4-before",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2371,
+      "start_ns": 445841920716,
+      "end_ns": 449172327618,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122707968,
+        "total_ios": 29958,
+        "iops": 9982.672443,
+        "bw_bytes": 40889026,
+        "runtime": 3001,
+        "completion_p99_ns": 11468800,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 24.253956,
+          "2": 34.388143,
+          "4": 12.000134,
+          "8": 2.15969,
+          "16": 1.368583,
+          "32": 2.203084,
+          ">=64": 23.62641
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17424,
+      "collector_mean_one_core_percent": 4.644747298661883,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122753024,
+            "samples": 29962
+          }
+        },
+        "max_p99_upper_ns": 1967000,
+        "queue_samples": 29962,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 22
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "stress"
+    },
+    {
+      "name": "diag-saturation-4-before",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2379,
+      "start_ns": 449446290813,
+      "end_ns": 452870738601,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3290693632,
+        "total_ios": 12553,
+        "iops": 4182.93902,
+        "bw_bytes": 1096532366,
+        "runtime": 3001,
+        "completion_p99_ns": 26083328,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.12746,
+          "32": 0.254919,
+          ">=64": 99.498128
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19436,
+      "collector_mean_one_core_percent": 3.6105965538802605,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3290693632,
+            "samples": 12553
+          }
+        },
+        "max_p99_upper_ns": 3146000,
+        "queue_samples": 12553,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 18
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-4-after",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2387,
+      "start_ns": 453160701138,
+      "end_ns": 456494056812,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3358064640,
+        "total_ios": 12810,
+        "iops": 4268.577141,
+        "bw_bytes": 1118981886,
+        "runtime": 3001,
+        "completion_p99_ns": 22937600,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.124902,
+          "32": 0.249805,
+          ">=64": 99.508197
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19472,
+      "collector_mean_one_core_percent": 4.021593538156712,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3358064640,
+            "samples": 12810
+          }
+        },
+        "max_p99_upper_ns": 1704000,
+        "queue_samples": 12810,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 24
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.989827246,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 12810,
+        "highest_window_p99_ns": 23069000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-normal-5-before",
+      "scene": "io",
+      "mode": "steady",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2395,
+      "start_ns": 456921239209,
+      "end_ns": 460250795651,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 29491200,
+        "total_ios": 450,
+        "iops": 149.950017,
+        "bw_bytes": 9827124,
+        "runtime": 3001,
+        "completion_p99_ns": 2088960,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19544,
+      "collector_mean_one_core_percent": 1.2389847480203153,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 29491200,
+            "samples": 450
+          }
+        },
+        "max_p99_upper_ns": 1442000,
+        "queue_samples": 450,
+        "queue_p99_max_ns": 19000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-5-after",
+      "scene": "io",
+      "mode": "steady",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2403,
+      "start_ns": 460549444119,
+      "end_ns": 463880344669,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 29491200,
+        "total_ios": 450,
+        "iops": 149.950017,
+        "bw_bytes": 9827124,
+        "runtime": 3001,
+        "completion_p99_ns": 872448,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19428,
+      "collector_mean_one_core_percent": 0.9288327725900223,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 29491200,
+            "samples": 450
+          }
+        },
+        "max_p99_upper_ns": 1967000,
+        "queue_samples": 450,
+        "queue_p99_max_ns": 82000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 450,
+        "highest_window_p99_ns": 62000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "normal"
+    },
+    {
+      "name": "diag-stress-5-after",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2411,
+      "start_ns": 464328568127,
+      "end_ns": 467652665632,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122867712,
+        "total_ios": 29997,
+        "iops": 9995.668111,
+        "bw_bytes": 40942256,
+        "runtime": 3001,
+        "completion_p99_ns": 7307264,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 33.590026,
+          "2": 47.154715,
+          "4": 13.26466,
+          "8": 1.803514,
+          "16": 0.446711,
+          "32": 0.390039,
+          ">=64": 3.350335
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19584,
+      "collector_mean_one_core_percent": 4.653824260120848,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122867712,
+            "samples": 29997
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 29997,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 9
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 0.993987721,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 29997,
+        "highest_window_p99_ns": 7865000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "stress"
+    },
+    {
+      "name": "diag-stress-5-before",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2419,
+      "start_ns": 468028216846,
+      "end_ns": 471346971429,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122880000,
+        "total_ios": 30000,
+        "iops": 9996.667777,
+        "bw_bytes": 40946351,
+        "runtime": 3001,
+        "completion_p99_ns": 7110656,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 34.94,
+          "2": 45.77,
+          "4": 10.88,
+          "8": 2.163333,
+          "16": 1.396667,
+          "32": 1.513333,
+          ">=64": 3.336667
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19540,
+      "collector_mean_one_core_percent": 3.7291097034088674,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122880000,
+            "samples": 30000
+          }
+        },
+        "max_p99_upper_ns": 459000,
+        "queue_samples": 30000,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 29
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "stress"
+    },
+    {
+      "name": "diag-saturation-5-after",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2427,
+      "start_ns": 471646600153,
+      "end_ns": 474967362319,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3326607360,
+        "total_ios": 12690,
+        "iops": 4228.59047,
+        "bw_bytes": 1108499620,
+        "runtime": 3001,
+        "completion_p99_ns": 17956864,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.126084,
+          "32": 0.252167,
+          ">=64": 99.503546
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 20504,
+      "collector_mean_one_core_percent": 4.037217763998904,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3326607360,
+            "samples": 12690
+          }
+        },
+        "max_p99_upper_ns": 1180000,
+        "queue_samples": 12690,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 6
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.993936419,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 12690,
+        "highest_window_p99_ns": 23069000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-5-before",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2435,
+      "start_ns": 475418118296,
+      "end_ns": 478755246795,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3489398784,
+        "total_ios": 13311,
+        "iops": 4435.521493,
+        "bw_bytes": 1162745346,
+        "runtime": 3001,
+        "completion_p99_ns": 17956864,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.120201,
+          "32": 0.240403,
+          ">=64": 99.526707
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19540,
+      "collector_mean_one_core_percent": 2.7809716894301046,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3489398784,
+            "samples": 13311
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 13311,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 10
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-6-before",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2443,
+      "start_ns": 479032926659,
+      "end_ns": 482373230094,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3318480896,
+        "total_ios": 12659,
+        "iops": 4218.26058,
+        "bw_bytes": 1105791701,
+        "runtime": 3001,
+        "completion_p99_ns": 21626880,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.126392,
+          "32": 0.252785,
+          ">=64": 99.50233
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 1,
+      "alert_metrics": [
+        {
+          "p99_ns": 6292000,
+          "baseline_p99_ns": 1000000,
+          "iops": 1955.003,
+          "device": "8:0",
+          "samples": 1094,
+          "over_threshold_samples": 13,
+          "queue_p99_ns": 25000,
+          "queue_baseline_p99_ns": 1000000,
+          "queue_samples": 1094,
+          "queue_over_threshold_samples": 0,
+          "latency_component": "service"
+        }
+      ],
+      "first_alert_seconds_after_release": 3.540679872,
+      "collector_peak_rss_kib": 19560,
+      "collector_mean_one_core_percent": 2.778454386303892,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3318480896,
+            "samples": 12659
+          }
+        },
+        "max_p99_upper_ns": 6292000,
+        "queue_samples": 12659,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 22
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 3.540679872,
+      "codes": [
+        "IO_SERVICE_DELAY"
+      ],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-saturation-6-after",
+      "scene": "io",
+      "mode": "saturation",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2451,
+      "start_ns": 482671347098,
+      "end_ns": 486012172199,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 3395551232,
+        "total_ios": 12953,
+        "iops": 4316.227924,
+        "bw_bytes": 1131473252,
+        "runtime": 3001,
+        "completion_p99_ns": 19529728,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 0.123524,
+          "32": 0.247047,
+          ">=64": 99.513626
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 20384,
+      "collector_mean_one_core_percent": 4.320939845255397,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 3395551232,
+            "samples": 12953
+          }
+        },
+        "max_p99_upper_ns": 1442000,
+        "queue_samples": 12953,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 12
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.995252683,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 12953,
+        "highest_window_p99_ns": 27263000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "saturation"
+    },
+    {
+      "name": "diag-normal-6-after",
+      "scene": "io",
+      "mode": "normal-mid",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2459,
+      "start_ns": 486410257702,
+      "end_ns": 489742982528,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 78643200,
+        "total_ios": 1200,
+        "iops": 399.866711,
+        "bw_bytes": 26205664,
+        "runtime": 3001,
+        "completion_p99_ns": 749568,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19468,
+      "collector_mean_one_core_percent": 1.8564067141768048,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 78643200,
+            "samples": 1200
+          }
+        },
+        "max_p99_upper_ns": 1049000,
+        "queue_samples": 1200,
+        "queue_p99_max_ns": 99000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 1200,
+        "highest_window_p99_ns": 33000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "normal"
+    },
+    {
+      "name": "diag-normal-6-before",
+      "scene": "io",
+      "mode": "normal-mid",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2467,
+      "start_ns": 490164575798,
+      "end_ns": 493493721809,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 78643200,
+        "total_ios": 1200,
+        "iops": 399.866711,
+        "bw_bytes": 26205664,
+        "runtime": 3001,
+        "completion_p99_ns": 880640,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 100.0,
+          "2": 0.0,
+          "4": 0.0,
+          "8": 0.0,
+          "16": 0.0,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19516,
+      "collector_mean_one_core_percent": 2.1682986670662414,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 78643200,
+            "samples": 1200
+          }
+        },
+        "max_p99_upper_ns": 1311000,
+        "queue_samples": 1200,
+        "queue_p99_max_ns": 23000,
+        "max_queue_depth": 1
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "normal"
+    },
+    {
+      "name": "diag-stress-6-after",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2475,
+      "start_ns": 493791368324,
+      "end_ns": 497110259515,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122880000,
+        "total_ios": 30000,
+        "iops": 9996.667777,
+        "bw_bytes": 40946351,
+        "runtime": 3001,
+        "completion_p99_ns": 7634944,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 31.643333,
+          "2": 45.646667,
+          "4": 14.603333,
+          "8": 1.956667,
+          "16": 0.483333,
+          "32": 0.303333,
+          ">=64": 5.363333
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17548,
+      "collector_mean_one_core_percent": 5.90432157821596,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122880000,
+            "samples": 30000
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 30000,
+        "queue_p99_max_ns": 15000,
+        "max_queue_depth": 7
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 0.993085656,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 30000,
+        "highest_window_p99_ns": 7341000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "stress"
+    },
+    {
+      "name": "diag-stress-6-before",
+      "scene": "io",
+      "mode": "stress",
+      "configuration": "diagnostic",
+      "seconds_requested": 3,
+      "positive": true,
+      "collector_enabled": true,
+      "whole_system": false,
+      "threshold_config": null,
+      "workload_pid": 2483,
+      "start_ns": 497534937113,
+      "end_ns": 500854396422,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 122875904,
+        "total_ios": 29999,
+        "iops": 9996.334555,
+        "bw_bytes": 40944986,
+        "runtime": 3001,
+        "completion_p99_ns": 6455296,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 33.057769,
+          "2": 45.261509,
+          "4": 14.627154,
+          "8": 3.020101,
+          "16": 1.260042,
+          "32": 0.89003,
+          ">=64": 1.883396
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19456,
+      "collector_mean_one_core_percent": 3.417413634479534,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 122863616,
+            "samples": 29996
+          }
+        },
+        "max_p99_upper_ns": 656000,
+        "queue_samples": 29996,
+        "queue_p99_max_ns": 21000,
+        "max_queue_depth": 32
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "stress"
+    },
+    {
+      "name": "perf-bench-1-off",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2491,
+      "start_ns": 501081967283,
+      "end_ns": 505490129841,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1253376,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 27.9125,
+          "2": 46.68125,
+          "4": 18.033333,
+          "8": 2.579167,
+          "16": 4.79375,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-1-before",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2498,
+      "start_ns": 505544795495,
+      "end_ns": 509869356530,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196603904,
+        "total_ios": 47999,
+        "iops": 11996.750812,
+        "bw_bytes": 49138691,
+        "runtime": 4001,
+        "completion_p99_ns": 1859584,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 20.079585,
+          "2": 34.365299,
+          "4": 24.948436,
+          "8": 7.602242,
+          "16": 13.004438,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21520,
+      "collector_mean_one_core_percent": 4.735252668483277,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196603904,
+            "samples": 47999
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 47999,
+        "queue_p99_max_ns": 74000,
+        "max_queue_depth": 11
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-1-after",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2506,
+      "start_ns": 510168981867,
+      "end_ns": 514495893727,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196603904,
+        "total_ios": 47999,
+        "iops": 11996.750812,
+        "bw_bytes": 49138691,
+        "runtime": 4001,
+        "completion_p99_ns": 3227648,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 14.956562,
+          "2": 26.375549,
+          "4": 16.042001,
+          "8": 4.735515,
+          "16": 37.890373,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21456,
+      "collector_mean_one_core_percent": 6.625828864243909,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196603904,
+            "samples": 47999
+          }
+        },
+        "max_p99_upper_ns": 1573000,
+        "queue_samples": 47999,
+        "queue_p99_max_ns": 10000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 4.527340984,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 47999,
+        "highest_window_p99_ns": 3408000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-2-before",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2532,
+      "start_ns": 514844821637,
+      "end_ns": 519201650637,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 4882432,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 10.85,
+          "2": 18.566667,
+          "4": 12.479167,
+          "8": 3.383333,
+          "16": 54.720833,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21520,
+      "collector_mean_one_core_percent": 5.168949907202242,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196608000,
+            "samples": 48000
+          }
+        },
+        "max_p99_upper_ns": 2098000,
+        "queue_samples": 48000,
+        "queue_p99_max_ns": 74000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-2-after",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2540,
+      "start_ns": 519491654324,
+      "end_ns": 523833153775,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196538368,
+        "total_ios": 47983,
+        "iops": 11989.755122,
+        "bw_bytes": 49110036,
+        "runtime": 4002,
+        "completion_p99_ns": 2277376,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 17.016443,
+          "2": 29.337474,
+          "4": 18.143926,
+          "8": 4.935081,
+          "16": 30.567076,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 17444,
+      "collector_mean_one_core_percent": 6.130980832787959,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196538368,
+            "samples": 47983
+          }
+        },
+        "max_p99_upper_ns": 656000,
+        "queue_samples": 47983,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 0.991938433,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 47983,
+        "highest_window_p99_ns": 3408000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-2-off",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2548,
+      "start_ns": 524205791774,
+      "end_ns": 528514459797,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1335296,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 29.414583,
+          "2": 48.820833,
+          "4": 17.066667,
+          "8": 1.547917,
+          "16": 3.15,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-3-after",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2555,
+      "start_ns": 528601977076,
+      "end_ns": 532940128523,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1695744,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 20.116667,
+          "2": 35.525,
+          "4": 24.572917,
+          "8": 6.775,
+          "16": 13.010417,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21592,
+      "collector_mean_one_core_percent": 6.13570980311304,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196608000,
+            "samples": 48000
+          }
+        },
+        "max_p99_upper_ns": 394000,
+        "queue_samples": 48000,
+        "queue_p99_max_ns": 11000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 48000,
+        "highest_window_p99_ns": 1311000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-3-off",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2564,
+      "start_ns": 533261131924,
+      "end_ns": 537568024037,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1499136,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 28.385417,
+          "2": 46.927083,
+          "4": 18.1,
+          "8": 1.766667,
+          "16": 4.820833,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-3-before",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2573,
+      "start_ns": 537621989574,
+      "end_ns": 541945126366,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196595712,
+        "total_ios": 47997,
+        "iops": 11996.250937,
+        "bw_bytes": 49136643,
+        "runtime": 4001,
+        "completion_p99_ns": 1581056,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 21.455508,
+          "2": 36.877305,
+          "4": 26.332896,
+          "8": 6.817093,
+          "16": 8.517199,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21496,
+      "collector_mean_one_core_percent": 4.736522296025603,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196595712,
+            "samples": 47997
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 47997,
+        "queue_p99_max_ns": 74000,
+        "max_queue_depth": 11
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-4-after",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2581,
+      "start_ns": 542243949318,
+      "end_ns": 546577658977,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1875968,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 18.727083,
+          "2": 32.68125,
+          "4": 21.372917,
+          "8": 5.6875,
+          "16": 21.53125,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 25288,
+      "collector_mean_one_core_percent": 5.670035030199346,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196608000,
+            "samples": 48000
+          }
+        },
+        "max_p99_upper_ns": 984000,
+        "queue_samples": 48000,
+        "queue_p99_max_ns": 5000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 48000,
+        "highest_window_p99_ns": 1836000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-4-before",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2589,
+      "start_ns": 547005232632,
+      "end_ns": 551336792982,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1449984,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 20.404167,
+          "2": 34.96875,
+          "4": 23.435417,
+          "8": 6.983333,
+          "16": 14.208333,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21596,
+      "collector_mean_one_core_percent": 4.963940515463175,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196608000,
+            "samples": 48000
+          }
+        },
+        "max_p99_upper_ns": 459000,
+        "queue_samples": 48000,
+        "queue_p99_max_ns": 23000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-4-off",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2597,
+      "start_ns": 551549442058,
+      "end_ns": 555860660362,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1286144,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 29.010417,
+          "2": 47.591667,
+          "4": 18.339583,
+          "8": 2.183333,
+          "16": 2.875,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-5-off",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2606,
+      "start_ns": 555868656443,
+      "end_ns": 560177493559,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1777664,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 28.058333,
+          "2": 46.477083,
+          "4": 17.052083,
+          "8": 2.072917,
+          "16": 6.339583,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-5-after",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2613,
+      "start_ns": 560255336122,
+      "end_ns": 564585313304,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196603904,
+        "total_ios": 47999,
+        "iops": 11996.750812,
+        "bw_bytes": 49138691,
+        "runtime": 4001,
+        "completion_p99_ns": 1712128,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 19.808746,
+          "2": 34.315298,
+          "4": 22.298381,
+          "8": 5.660535,
+          "16": 17.91704,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21628,
+      "collector_mean_one_core_percent": 5.9111727820141935,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196603904,
+            "samples": 47999
+          }
+        },
+        "max_p99_upper_ns": 525000,
+        "queue_samples": 47999,
+        "queue_p99_max_ns": 11000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 47999,
+        "highest_window_p99_ns": 1573000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-5-before",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2621,
+      "start_ns": 565009498492,
+      "end_ns": 569335610949,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196603904,
+        "total_ios": 47999,
+        "iops": 11996.750812,
+        "bw_bytes": 49138691,
+        "runtime": 4001,
+        "completion_p99_ns": 1318912,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 21.865039,
+          "2": 37.475781,
+          "4": 26.850559,
+          "8": 8.071001,
+          "16": 5.73762,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21480,
+      "collector_mean_one_core_percent": 4.733345118857788,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196603904,
+            "samples": 47999
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 47999,
+        "queue_p99_max_ns": 21000,
+        "max_queue_depth": 14
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-6-before",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2629,
+      "start_ns": 569616284770,
+      "end_ns": 573947293253,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 2023424,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 18.88125,
+          "2": 32.577083,
+          "4": 23.570833,
+          "8": 8.116667,
+          "16": 16.854167,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21500,
+      "collector_mean_one_core_percent": 4.491589002091002,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 196608000,
+            "samples": 48000
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 48000,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 11
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-6-off",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2637,
+      "start_ns": 574160081666,
+      "end_ns": 578570239507,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 196608000,
+        "total_ios": 48000,
+        "iops": 11997.00075,
+        "bw_bytes": 49139715,
+        "runtime": 4001,
+        "completion_p99_ns": 1482752,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 26.38125,
+          "2": 44.285417,
+          "4": 20.039583,
+          "8": 2.89375,
+          "16": 6.4,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "bench"
+    },
+    {
+      "name": "perf-bench-6-after",
+      "scene": "io",
+      "mode": "bench",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2644,
+      "start_ns": 578675355255,
+      "end_ns": 583013305227,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 195366912,
+        "total_ios": 47697,
+        "iops": 11921.269683,
+        "bw_bytes": 48829520,
+        "runtime": 4001,
+        "completion_p99_ns": 5144576,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 3.270646,
+          "2": 5.679602,
+          "4": 3.591421,
+          "8": 1.054574,
+          "16": 86.403757,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19432,
+      "collector_mean_one_core_percent": 8.025287711792707,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 195489792,
+            "samples": 47713
+          }
+        },
+        "max_p99_upper_ns": 2098000,
+        "queue_samples": 47713,
+        "queue_p99_max_ns": 21000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 4,
+      "first_alert_s": 0.979905024,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 47697,
+        "highest_window_p99_ns": 4195000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "bench"
+    },
+    {
+      "name": "perf-uncapped-1-off",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2652,
+      "start_ns": 583344853263,
+      "end_ns": 587701523170,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 289148928,
+        "total_ios": 70593,
+        "iops": 17643.83904,
+        "bw_bytes": 72269164,
+        "runtime": 4001,
+        "completion_p99_ns": 2039808,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.978751,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-1-before",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2659,
+      "start_ns": 587755817312,
+      "end_ns": 592072003751,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 243437568,
+        "total_ios": 59433,
+        "iops": 14854.536366,
+        "bw_bytes": 60844180,
+        "runtime": 4001,
+        "completion_p99_ns": 1613824,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.974761,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19444,
+      "collector_mean_one_core_percent": 5.930464255254439,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 243437568,
+            "samples": 59433
+          }
+        },
+        "max_p99_upper_ns": 459000,
+        "queue_samples": 59433,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-1-after",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2667,
+      "start_ns": 592372865799,
+      "end_ns": 596723421788,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 225476608,
+        "total_ios": 55048,
+        "iops": 13758.56036,
+        "bw_bytes": 56355063,
+        "runtime": 4001,
+        "completion_p99_ns": 1581056,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.972751,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21592,
+      "collector_mean_one_core_percent": 7.529675386613764,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 225480704,
+            "samples": 55049
+          }
+        },
+        "max_p99_upper_ns": 426000,
+        "queue_samples": 55049,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 55048,
+        "highest_window_p99_ns": 1442000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-2-before",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2684,
+      "start_ns": 597104570572,
+      "end_ns": 601483557079,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 265134080,
+        "total_ios": 64730,
+        "iops": 16178.455386,
+        "bw_bytes": 66266953,
+        "runtime": 4001,
+        "completion_p99_ns": 1400832,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.976827,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 22416,
+      "collector_mean_one_core_percent": 5.609678149771879,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 265134080,
+            "samples": 64730
+          }
+        },
+        "max_p99_upper_ns": 295000,
+        "queue_samples": 64730,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 11
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-2-after",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2710,
+      "start_ns": 601771453581,
+      "end_ns": 606053660532,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 235524096,
+        "total_ios": 57501,
+        "iops": 14371.657086,
+        "bw_bytes": 58866307,
+        "runtime": 4001,
+        "completion_p99_ns": 1597440,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.973913,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21540,
+      "collector_mean_one_core_percent": 7.174212614734997,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 235524096,
+            "samples": 57501
+          }
+        },
+        "max_p99_upper_ns": 459000,
+        "queue_samples": 57501,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 57501,
+        "highest_window_p99_ns": 1442000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-2-off",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2718,
+      "start_ns": 606373913963,
+      "end_ns": 610682553366,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 298672128,
+        "total_ios": 72918,
+        "iops": 18224.943764,
+        "bw_bytes": 74649369,
+        "runtime": 4001,
+        "completion_p99_ns": 1515520,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.979429,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-3-after",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2729,
+      "start_ns": 610770230507,
+      "end_ns": 615096821989,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 230518784,
+        "total_ios": 56279,
+        "iops": 14066.233442,
+        "bw_bytes": 57615292,
+        "runtime": 4001,
+        "completion_p99_ns": 1646592,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.973347,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19440,
+      "collector_mean_one_core_percent": 7.335832752991857,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 230518784,
+            "samples": 56279
+          }
+        },
+        "max_p99_upper_ns": 361000,
+        "queue_samples": 56279,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 56279,
+        "highest_window_p99_ns": 1704000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-3-off",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2737,
+      "start_ns": 615467980038,
+      "end_ns": 619783220413,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 300875776,
+        "total_ios": 73456,
+        "iops": 18359.410147,
+        "bw_bytes": 75200143,
+        "runtime": 4001,
+        "completion_p99_ns": 1236992,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.97958,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-3-before",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2744,
+      "start_ns": 619811039685,
+      "end_ns": 624135977379,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 253468672,
+        "total_ios": 61882,
+        "iops": 15466.633342,
+        "bw_bytes": 63351330,
+        "runtime": 4001,
+        "completion_p99_ns": 2072576,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.97576,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21448,
+      "collector_mean_one_core_percent": 5.918083606280241,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 253464576,
+            "samples": 61881
+          }
+        },
+        "max_p99_upper_ns": 1573000,
+        "queue_samples": 61881,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-4-after",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2752,
+      "start_ns": 624447366659,
+      "end_ns": 628748813728,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 238059520,
+        "total_ios": 58120,
+        "iops": 14526.368408,
+        "bw_bytes": 59500004,
+        "runtime": 4001,
+        "completion_p99_ns": 1548288,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.974191,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 18956,
+      "collector_mean_one_core_percent": 7.379733350913413,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 238059520,
+            "samples": 58120
+          }
+        },
+        "max_p99_upper_ns": 459000,
+        "queue_samples": 58120,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 58120,
+        "highest_window_p99_ns": 1573000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-4-before",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2760,
+      "start_ns": 629122706848,
+      "end_ns": 633419473694,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 248213504,
+        "total_ios": 60599,
+        "iops": 15145.963509,
+        "bw_bytes": 62037866,
+        "runtime": 4001,
+        "completion_p99_ns": 1449984,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.975247,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 23496,
+      "collector_mean_one_core_percent": 6.196266086253589,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 248213504,
+            "samples": 60599
+          }
+        },
+        "max_p99_upper_ns": 361000,
+        "queue_samples": 60599,
+        "queue_p99_max_ns": 25000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-4-off",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2768,
+      "start_ns": 633642145442,
+      "end_ns": 637961611525,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 284901376,
+        "total_ios": 69556,
+        "iops": 17384.653837,
+        "bw_bytes": 71207542,
+        "runtime": 4001,
+        "completion_p99_ns": 2146304,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.978435,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-5-off",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2775,
+      "start_ns": 637970816767,
+      "end_ns": 642294268503,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 295469056,
+        "total_ios": 72136,
+        "iops": 18029.492627,
+        "bw_bytes": 73848801,
+        "runtime": 4001,
+        "completion_p99_ns": 1728512,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.979206,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-5-after",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2782,
+      "start_ns": 642374679188,
+      "end_ns": 646749342170,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 223342592,
+        "total_ios": 54527,
+        "iops": 13628.342914,
+        "bw_bytes": 55821692,
+        "runtime": 4001,
+        "completion_p99_ns": 2703360,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.972491,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19488,
+      "collector_mean_one_core_percent": 7.020629417245614,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 223342592,
+            "samples": 54527
+          }
+        },
+        "max_p99_upper_ns": 1442000,
+        "queue_samples": 54527,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 1,
+      "first_alert_s": 4.57515848,
+      "codes": [
+        "IO_AIO_REAP_DELAY"
+      ],
+      "aio": {
+        "samples": 54527,
+        "highest_window_p99_ns": 5243000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-5-before",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2790,
+      "start_ns": 647122680146,
+      "end_ns": 651471645821,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 227422208,
+        "total_ios": 55523,
+        "iops": 13877.28068,
+        "bw_bytes": 56841341,
+        "runtime": 4001,
+        "completion_p99_ns": 5013504,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.972984,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 19752,
+      "collector_mean_one_core_percent": 6.5913772532157635,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 227422208,
+            "samples": 55523
+          }
+        },
+        "max_p99_upper_ns": 2098000,
+        "queue_samples": 55523,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-6-before",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2799,
+      "start_ns": 651757184997,
+      "end_ns": 656147483332,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 249614336,
+        "total_ios": 60941,
+        "iops": 15231.442139,
+        "bw_bytes": 62387987,
+        "runtime": 4001,
+        "completion_p99_ns": 1728512,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.975386,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 23660,
+      "collector_mean_one_core_percent": 6.294700019950702,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 249614336,
+            "samples": 60941
+          }
+        },
+        "max_p99_upper_ns": 656000,
+        "queue_samples": 60941,
+        "queue_p99_max_ns": 27000,
+        "max_queue_depth": 16
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 0,
+        "highest_window_p99_ns": null,
+        "incomplete_windows": 0
+      },
+      "variant": "before",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-6-off",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": false,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2824,
+      "start_ns": 656370656537,
+      "end_ns": 660681383215,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 304431104,
+        "total_ios": 74324,
+        "iops": 18576.355911,
+        "bw_bytes": 76088753,
+        "runtime": 4001,
+        "completion_p99_ns": 1269760,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.979818,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "status": "ok",
+      "variant": "off",
+      "group": "uncapped"
+    },
+    {
+      "name": "perf-uncapped-6-after",
+      "scene": "io",
+      "mode": "uncapped",
+      "configuration": "performance",
+      "seconds_requested": 4,
+      "positive": false,
+      "collector_enabled": true,
+      "whole_system": true,
+      "threshold_config": null,
+      "workload_pid": 2831,
+      "start_ns": 660761049959,
+      "end_ns": 665089573095,
+      "workload_exit": 0,
+      "reference": {
+        "io_bytes": 241393664,
+        "total_ios": 58934,
+        "iops": 14729.817546,
+        "bw_bytes": 60333332,
+        "runtime": 4001,
+        "completion_p99_ns": 1744896,
+        "total_p99_ns": null,
+        "iodepth_level": {
+          "1": 0.1,
+          "2": 0.1,
+          "4": 0.1,
+          "8": 0.1,
+          "16": 99.974548,
+          "32": 0.0,
+          ">=64": 0.0
+        },
+        "job_error": 0
+      },
+      "health": {
+        "tracking_failures": 0,
+        "ringbuf_dropped": 0,
+        "aggregation_dropped": 0
+      },
+      "complete": true,
+      "alert_count": 0,
+      "alert_metrics": [],
+      "first_alert_seconds_after_release": null,
+      "collector_peak_rss_kib": 21540,
+      "collector_mean_one_core_percent": 7.096165814683573,
+      "observed": {
+        "devices": {
+          "8:0": {
+            "bytes": 241418240,
+            "samples": 58938
+          }
+        },
+        "max_p99_upper_ns": 590000,
+        "queue_samples": 58938,
+        "queue_p99_max_ns": 6000,
+        "max_queue_depth": 20
+      },
+      "status": "ok",
+      "alerts": 0,
+      "first_alert_s": null,
+      "codes": [],
+      "aio": {
+        "samples": 58934,
+        "highest_window_p99_ns": 1442000,
+        "incomplete_windows": 0
+      },
+      "variant": "after",
+      "group": "uncapped"
+    }
+  ]
+}

@@ -1,33 +1,78 @@
 #!/usr/bin/env python3
-"""osmedic 采集聚合层骨架（阶段 3 主体）
+"""Collect JSONL metrics and diagnoses into the seven-field report schema.
 
-数据流：加载器把探针事件打印为 JSON Lines（stdout 或文件）
-       → 本脚本读取 → 按场景聚合 → 规则引擎判定 → 输出七字段诊断报告
-
-当前状态：骨架——只完成"读取 + 按场景/进程计数"；
-基线对比、规则引擎、报告生成在阶段 3 补齐（见代码内 TODO 与开发计划 §四）。
-
-用法：
-    python3 analysis/collector.py --input events.jsonl
-    （阶段 2 起各场景加载器提供 JSON Lines 输出模式后，可直接管道接入本脚本）
+The five scene loaders emit rule matches as diagnosis rows. The collector
+counts input rows and packages those diagnoses into the report.
 """
+
 import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
 import json
 import sys
-from collections import defaultdict
 
-# 场景代号与 src/events.h 的事件结构一一对应
-# 详见 docs/系统设计_五场景总体框架.md
-SCENARIOS = ("exec", "syscall", "cpu", "io", "mem", "lock")
+if __package__:
+    from .root_cause import analyze_rows
+else:
+    from root_cause import analyze_rows
+
+REQUIRED = ("type", "related_objects", "key_metrics", "suspected_root_cause",
+            "evidence_chain", "recommendation")
 
 
-def main():
-    ap = argparse.ArgumentParser(description="osmedic 事件聚合（骨架）")
-    ap.add_argument("--input", default="-", help="JSON Lines 输入文件，默认 stdin")
-    ap.add_argument("--window", type=int, default=60,
-                    help="统计窗口秒数（骨架暂未使用，阶段 3 实现滑动窗口）")
-    args = ap.parse_args()
+def collect(lines):
+    lines = list(lines)
+    counts = Counter()
+    by_pid = Counter()
+    anomalies = []
+    starts = []
+    ends = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"line {number}: invalid JSON: {exc}") from exc
+        if not isinstance(row, dict):
+            raise ValueError(f"line {number}: expected JSON object")
+        scene = row.get("scene", "unknown")
+        counts[scene] += 1
+        if "pid" in row:
+            by_pid[(scene, row["pid"])] += 1
+        window = row.get("window", {})
+        if not isinstance(window, dict):
+            raise ValueError(f"line {number}: window must be an object")
+        if "start" in window and "end" in window:
+            starts.append(window["start"])
+            ends.append(window["end"])
+        if row.get("event") == "diagnosis":
+            missing = [key for key in REQUIRED if key not in row]
+            if missing:
+                raise ValueError(f"line {number}: diagnosis missing {missing}")
+            if not isinstance(row["key_metrics"], dict):
+                raise ValueError(f"line {number}: key_metrics must be an object")
+            anomaly = {key: row[key] for key in REQUIRED}
+            anomaly["confidence"] = 1.0  # exact rule match, not a calibrated probability
+            anomaly["confidence_scope"] = "loader_rule_match_not_root_cause_probability"
+            anomaly["window"] = window
+            anomalies.append(anomaly)
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "tool": "osmedic",
+        "window": {"start": min(starts, default=now),
+                   "end": max(ends, default=now)},
+        "anomalies": anomalies,
+        "root_cause_analysis": analyze_rows(lines),
+        "event_counts": dict(counts),
+        "top_processes": {
+            f"{scene}/pid{pid}": n
+            for (scene, pid), n in by_pid.most_common(10)
+        },
+    }
 
+
+def summarize_locks(stream, window_seconds):
     counts = defaultdict(int)      # 场景 → 事件总数
     by_pid = defaultdict(int)      # (场景, pid) → 事件数
     # 场景5 聚合：锁地址 → 等待统计（键名对齐接口契约 §4.2 LOCK_CONTENTION）
@@ -37,7 +82,6 @@ def main():
     lock_health = {}      # type=health 行 → 数据完整性（阶段 3 据此标记窗口不完整）
     lock_stacks = {}      # lock_stack 行 → stack_id → 帧列表（未符号化 hex 地址）
 
-    stream = sys.stdin if args.input == "-" else open(args.input, encoding="utf-8")
     for line in stream:
         line = line.strip()
         if not line:
@@ -84,10 +128,10 @@ def main():
     # TODO(阶段3)：与正常负载基线对比 → 命中规则 → 组装七字段报告
     #   （异常类型/关联对象/关键指标/时间窗口/疑似根因/证据链/建议结论，
     #     schema 见 docs/开发计划 §四，阶段 3 开工前冻结）
-    report = {
+    return {
         "tool": "osmedic",
         "stage": "skeleton",
-        "window_sec": args.window,
+        "window_sec": window_seconds,
         "event_counts": dict(counts),
         "top_processes": {
             f"{scene}/pid{pid}": n
@@ -113,8 +157,30 @@ def main():
                         list(lock_stacks.items())[:5]},
         "lock_health": lock_health,
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="osmedic JSONL 汇总及诊断报告")
+    parser.add_argument("--input", default="-", help="JSONL 文件，默认 stdin")
+    parser.add_argument("--window", type=int, default=60,
+                        help="保留兼容参数；窗口由加载器给出")
+    parser.add_argument("--lock-summary", action="store_true", help="输出锁竞争量化汇总")
+    args = parser.parse_args()
+
+    summarize = summarize_locks if args.lock_summary else collect
+    options = (args.window,) if args.lock_summary else ()
+    try:
+        if args.input == "-":
+            report = summarize(sys.stdin, *options)
+        else:
+            with open(args.input, encoding="utf-8") as stream:
+                report = summarize(stream, *options)
+    except (OSError, ValueError) as exc:
+        print(f"collector: {exc}", file=sys.stderr)
+        return 1
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

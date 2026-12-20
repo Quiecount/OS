@@ -14,7 +14,7 @@ from collections import defaultdict
 def _new_window(index):
     return {"index": index, "counts": defaultdict(int), "lock": {}, "net": {}, "io": {},
             # 场景 1/2/4（契约 v1.6）：C 检测器告警行按 ts 落窗，引擎做持续性/置信度裁决
-            "syscall_alerts": [], "cpu_alerts": [], "mem_alerts": {},
+            "syscall_alerts": [], "cpu_alerts": [], "cpu_wait": {}, "mem_alerts": {},
             "mem": {}}
 
 
@@ -207,6 +207,14 @@ def aggregate(lines, window_seconds, thresholds=None):
             win["syscall_alerts"].append(evt)
         if scene == "cpu" and evt.get("event") == "diagnosis":
             win["cpu_alerts"].append(evt)
+        if (scene == "cpu" and evt.get("event") == "cpu_metric" and evt.get("cpu_sample_valid") is True
+                and not evt.get("window_incomplete") and (evt.get("process_start_ticks") or 0) > 0
+                and (evt.get("runq_samples") or 0) >= 20 and (evt.get("runq_wait_ms") or 0) >= 100):
+            # 同一进程实例每秒只计一次。保留原始 1s 窗标识用于关联 C 告警。
+            key = (evt.get("pid"), evt.get("comm"), evt["process_start_ticks"])
+            seconds = win["cpu_wait"].setdefault(key, {})
+            seconds[ts // 10**9] = (evt.get("window"), evt.get("runq_threshold_ns"),
+                                   evt.get("runq_samples"), evt.get("runq_over_threshold_samples"))
 
         # 场景 4（dev/yu 加载器）：diagnosis 行落窗；mem_metric 预聚合行按进程实例累加
         if scene == "mem":

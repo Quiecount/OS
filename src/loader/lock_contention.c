@@ -269,6 +269,8 @@ int main(int argc, char **argv)
             fprintf(stderr, "[错误] ringbuf poll 失败: %d\n", err);
             break;
         }
+        /* libbpf returns a positive event count after a successful poll. */
+        err = 0;
     }
 
     // ④ 退出前收尾（map 仍打开时）：health 行 + 等待栈 dump（契约 v1.2 附属行）

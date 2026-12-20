@@ -25,7 +25,7 @@ for i in $(seq 1 10); do
   LP=$!; sleep 1
   timeout 3 ./build/lock_bomb > /dev/null 2>&1
   wait $LP
-  python3 analysis/collector.py --input /tmp/q_d.jsonl 2>/dev/null > /tmp/q_d.json
+  python3 analysis/collector.py --lock-summary --input /tmp/q_d.jsonl 2>/dev/null > /tmp/q_d.json
   R=$(python3 tests/lock_alert_check.py --input /tmp/q_d.json)
   echo "DETECT|$R"
 done
@@ -33,7 +33,7 @@ done
 echo "== 误报率：10 轮无注入基线（4.5s）=="
 for i in $(seq 1 10); do
   ./build/lock_contention --duration 4.5 > /tmp/q_e.jsonl 2>/dev/null
-  python3 analysis/collector.py --input /tmp/q_e.jsonl 2>/dev/null > /tmp/q_e.json
+  python3 analysis/collector.py --lock-summary --input /tmp/q_e.jsonl 2>/dev/null > /tmp/q_e.json
   R=$(python3 tests/lock_alert_check.py --input /tmp/q_e.json)
   echo "FALSE|$R"
 done

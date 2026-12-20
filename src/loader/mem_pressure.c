@@ -1,13 +1,13 @@
 // 场景4 mem_pressure 的用户态加载器
 // 职责：装探针（缺页/大块 mmap counts map + OOM ringbuf）→ 每秒窗口差分输出 mem_metric 行 →
-//       OOM victim 事件行 + OOM_KILL/MEM_PRESSURE diagnosis 行（C 检测器，1s 窗快速告警）→
+//       OOM victim 事件行 + OOM_KILL/MEM_PRESSURE diagnosis 行（C 检测器，默认 1s 窗快速告警）→
 //       退出前输出 health 行（ringbuf 丢弃 + 配对失败 + 聚合丢弃）
 // 移植自 dev/yu 617582c 的 stage2.c mem 分支（2026-12-06，对齐我方加载器模板；判定逻辑零改动）
 // CLI：--duration N        采集 N 秒自动退出（默认无限，Ctrl+C 退出）
 //      --pid P            只采集目标进程（0 = 不过滤，写探针 .rodata 偏移 0）
 //      --pretty           人类可读输出（默认 JSONL）
 //      --baseline-faults R  缺页基线速率（告警阈值 = 基线×5，默认 1000 → 5000 次/s）
-//      --sustain-windows N  MEM_PRESSURE 需连续超阈的 1s 窗数（默认 1）
+//      --sustain-windows N  MEM_PRESSURE 需连续超阈的 窗数（默认 1）
 // 数据流说明：缺页走内核 counts map 累计（可达百万级/s，逐事件 ringbuf 不可行），
 // 加载器按窗差分；统一裁决在 Python 引擎层（10s 窗 + 置信度 + 严重度，见 docs/接口契约.md）
 // fentry/fexit out_of_memory（OOM 范围上下文）依赖 BTF，不可用时自动降级为 scope=unknown
@@ -326,8 +326,7 @@ int main(int argc, char **argv)
     const char *prog_names[7] = { "fault", "mmap_enter", "mmap_exit",
                                   "oom", "cleanup", "oom_enter", "oom_exit" };
     long duration_sec = 0;
-    time_t deadline = 0;
-    unsigned int interval = 1;
+    uint64_t begin_ns, interval_ns = 1000000000ULL;
     uint64_t window_start_ns = 0;
     int i, err = 0;
 
@@ -336,6 +335,10 @@ int main(int argc, char **argv)
             pretty = 1;
         } else if (!strcmp(argv[i], "--duration") && i + 1 < argc) {
             duration_sec = atol(argv[++i]);
+        } else if (!strcmp(argv[i], "--interval-ms") && i + 1 < argc) {
+            const char *ms = argv[++i];
+            if (strcmp(ms, "500") && strcmp(ms, "1000")) return 2;
+            interval_ns = strtoull(ms, NULL, 10) * 1000000ULL;
         } else if (!strcmp(argv[i], "--pid") && i + 1 < argc) {
             pid_filter = (unsigned int)atol(argv[++i]);
         } else if (!strcmp(argv[i], "--baseline-faults") && i + 1 < argc) {
@@ -343,7 +346,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--sustain-windows") && i + 1 < argc) {
             sustain_windows = (unsigned int)atol(argv[++i]);
         } else {
-            fprintf(stderr, "[用法] %s [--duration N] [--pretty] [--pid P] "
+            fprintf(stderr, "[用法] %s [--duration N] [--interval-ms 500|1000] [--pretty] [--pid P] "
                     "[--baseline-faults R] [--sustain-windows N]\n", argv[0]);
             return 1;
         }
@@ -421,27 +424,26 @@ int main(int argc, char **argv)
         fprintf(stderr, "，目标 pid=%u", pid_filter);
     fprintf(stderr, "，缺页基线 %.0f 次/s（告警阈值 = 基线×5）", baseline_faults);
     if (duration_sec > 0) {
-        deadline = time(NULL) + duration_sec;
         fprintf(stderr, "，%ld 秒后自动退出\n", duration_sec);
     } else {
         fprintf(stderr, "，按 Ctrl+C 退出\n");
     }
 
-    // ③ poll：每 100ms 轮询 ringbuf；每 interval 秒差分一次 counts map
-    window_start_ns = mono_ns();
+    // ③ poll：按单调时钟等待下一窗口，避免整秒截断和轮询累积漂移
+    begin_ns = window_start_ns = mono_ns();
     iso_timestamp(win_start, sizeof(win_start));
     while (!exiting) {
         uint64_t now;
-        if (deadline && time(NULL) >= deadline)
-            break;
-        err = ring_buffer__poll(rb, 100);
+        uint64_t elapsed = mono_ns() - window_start_ns;
+        int wait_ms = elapsed >= interval_ns ? 0 : (interval_ns - elapsed + 999999) / 1000000;
+        err = ring_buffer__poll(rb, wait_ms > 100 ? 100 : wait_ms);
         if (err == -EINTR) { err = 0; break; }
         if (err < 0) {
             fprintf(stderr, "[错误] ringbuf poll 失败: %d\n", err);
             break;
         }
         now = mono_ns();
-        if (now - window_start_ns >= (uint64_t)interval * 1000000000ULL) {
+        if (now - window_start_ns >= interval_ns) {
             double seconds = (now - window_start_ns) / 1e9;
             // 任何历史丢失都可能污染未完成配对：保守抑制本次运行余下的阈值告警
             struct bpf_map *bss = bpf_object__find_map_by_name(obj, ".bss");
@@ -457,6 +459,8 @@ int main(int argc, char **argv)
                 err = 1;
                 break;
             }
+            if (duration_sec > 0 && (now - begin_ns) / 1000000000ULL >= (uint64_t)duration_sec)
+                break;
             window_start_ns = now;
             memcpy(win_start, win_end, sizeof(win_start));
         }
