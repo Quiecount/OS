@@ -4,15 +4,62 @@ $ErrorActionPreference='Stop'
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 $ssh="$env:WINDIR\System32\OpenSSH\ssh.exe"
 $scp="$env:WINDIR\System32\OpenSSH\scp.exe"
-$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.5-1.x86_64.rpm'
+$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.6-1.x86_64.rpm'
 $hash=(Get-FileHash -LiteralPath $rpm -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($hash -ne (Get-Content -LiteralPath "$PSScriptRoot\runtime.sha256" -Raw).Trim()) { throw '安装包校验失败，请重新解压。' }
 $store=Join-Path $env:LOCALAPPDATA 'OSMedic\Launcher'
 $publicCA=Join-Path $PSScriptRoot 'team-ca.crt'
+$ruleName='OSMedic-Unified-18766'
 function Get-ProfileFile($role) { Join-Path $store "$role.json" }
 function Test-LanAddress([string]$value) {
     $parsed=$null
     return [Net.IPAddress]::TryParse($value,[ref]$parsed) -and $parsed.ToString() -eq $value -and $value -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'
+}
+# 进程退出时系统会关闭句柄。双击启动时，只有第一个主机可以管理规则。
+function Enter-HostSession {
+    $created=$false
+    $guard=[Threading.Mutex]::new($false,"Global\$ruleName",[ref]$created)
+    if ($created) {return $guard}
+    $guard.Dispose()
+    throw '已有 OSMedic 主机正在启动或运行，请先检查原窗口。'
+}
+function Assert-FreePorts([int[]]$ports) {
+    $tcp=[Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+    foreach ($endpoint in $tcp.GetActiveTcpListeners()) {
+        if ($endpoint.Port -in $ports) {
+            throw "端口 $($endpoint.Port) 已被占用。请检查原启动窗口或 SSH 转发。"
+        }
+    }
+}
+function Test-HostRule($rule) {
+    # 旧版没有 Description。只有名称、程序、端口和受限地址都匹配时才接管。
+    if ($rule.Name -ne $ruleName -or $rule.DisplayName -ne $ruleName -or
+        $rule.PolicyStoreSourceType -ne 'Local' -or $rule.Group -or
+        $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow' -or
+        $rule.Profile -ne 'Any' -or $rule.Enabled -ne 'True' -or
+        ($rule.Description -and $rule.Description -cnotmatch '\AOSMedic host [0-9a-f]{32}\z')) {return $false}
+    $app=$rule | Get-NetFirewallApplicationFilter
+    $port=$rule | Get-NetFirewallPortFilter
+    $addr=$rule | Get-NetFirewallAddressFilter
+    if ($app.Program -ne $ssh -or $app.Package -or $port.Protocol -ne 'TCP' -or
+        ($port.LocalPort -join ',') -ne '18766' -or ($port.RemotePort -join ',') -ne 'Any' -or
+        !(Test-LanAddress ($addr.LocalAddress -join ',')) -or !$addr.RemoteAddress) {return $false}
+    foreach ($peer in $addr.RemoteAddress) {
+        if (!(Test-LanAddress $peer)) {return $false}
+    }
+    return $true
+}
+function Clear-HostRule([string]$owner) {
+    try {
+        $old=Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -ErrorAction Stop
+    } catch {
+        if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_InstanceID,*') {return}
+        throw
+    }
+    if (!$old -or ($owner -and $old.Description -cne $owner)) {return}
+    if (!(Test-HostRule $old)) {throw "同名防火墙规则 $ruleName 与 OSMedic 配置不符，已保留。请由管理员核对。"}
+    $old | Remove-NetFirewallRule -ErrorAction Stop
+    if (!$owner) {Write-Host "已清理上次退出遗留的防火墙规则 $ruleName。"}
 }
 function Test-Profile($cfg) {
     if ($cfg.target -cnotmatch '\A([A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*\z') {throw '请填写 SSH 别名或 用户名@虚拟机IP。'}
@@ -38,7 +85,7 @@ function Show-Setup {
     Add-Type -AssemblyName System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
     $form=New-Object Windows.Forms.Form
-    $form.Text='OSMedic   /   多设备诊断'
+    $form.Text='OSMedic 1.0.6   /   多设备诊断'
     $form.ClientSize=[Drawing.Size]::new(610,565)
     $form.BackColor=[Drawing.ColorTranslator]::FromHtml('#F2F6F3')
     $form.ForeColor=[Drawing.ColorTranslator]::FromHtml('#193B32')
@@ -148,7 +195,9 @@ if ($Uninstall) {
     & $ssh @opts -tt $target "sudo bash -c 'mkdir -p /var/lib/osmedic-unified && flock -n /var/lib/osmedic-unified/role.lock rpm -e osmedic-unified'"
     exit $LASTEXITCODE
 }
-$rule=$null
+$guard=$null
+$owner=$null
+$failure=$null
 try {
     $role=$cfg.role
     $ip=if ($cfg.ip) {$cfg.ip} else {'auto'}
@@ -162,7 +211,6 @@ try {
         $forward=@('-L','127.0.0.1:18765:127.0.0.1:18765')
         if ($cfg.peers.Count) {
             foreach ($peer in $cfg.peers) {if ($peer -in $local) {throw '请不要将本机地址填入队友列表。'}}
-            if (Get-NetTCPConnection -State Listen -LocalPort 18766 -ErrorAction SilentlyContinue) {throw '18766 已被占用，请先关闭旧中心。'}
             $forward+=@('-L',"${ip}:18766:127.0.0.1:18766")
         }
         if ($cfg.state) {$arguments+=" --state $($cfg.state)"}
@@ -172,9 +220,16 @@ try {
         if ($bytes.Length -gt 4096 -or [Text.Encoding]::ASCII.GetString($bytes) -notmatch '\A-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*\z') {throw '请使用主机导出的 team-ca.crt 公钥证书。'}
         $arguments+=' --ca '+[Convert]::ToBase64String($bytes)
     }
-    if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {throw "端口 $port 已占用。请检查原启动窗口。"}
+    if ($role -eq 'host') {
+        $guard=Enter-HostSession
+        Assert-FreePorts @($port,18766)
+        # 切回仅本机模式也要收回上一次的放行。
+        Clear-HostRule
+    } else {
+        Assert-FreePorts @($port)
+    }
     Write-Host '正在检查虚拟机。首次 SSH 连接请核对指纹后输入 yes。'
-    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.5-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
+    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.6-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
     if ($LASTEXITCODE) {throw '连接失败，请检查 SSH 设置及 openEuler x86_64 内核 BTF。'}
     $flag=@($check)[-1]
     $install=''
@@ -186,7 +241,9 @@ try {
         $install="cd $flag && echo '$hash  unified.rpm' | sha256sum -c - && sudo -p 'sudo password: ' dnf -y install ./unified.rpm && unlink unified.rpm && cd / && rmdir $flag && "
     }
     if ($role -eq 'host' -and $cfg.peers.Count) {
-        $rule=New-NetFirewallRule -Name 'OSMedic-Unified-18766' -DisplayName 'OSMedic-Unified-18766' -Direction Inbound -Action Allow -LocalAddress $ip -RemoteAddress $cfg.peers -Program $ssh -Protocol TCP -LocalPort 18766 -Profile Any
+        Assert-FreePorts @($port,18766)
+        $owner='OSMedic host '+[Guid]::NewGuid().ToString('N')
+        New-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -DisplayName $ruleName -Description $owner -Direction Inbound -Action Allow -LocalAddress $ip -RemoteAddress $cfg.peers -Program $ssh -Protocol TCP -LocalPort 18766 -Profile Any -ErrorAction Stop | Out-Null
     }
     $remote=$install+"cd /usr/libexec/osmedic-unified && sudo -p 'sudo password: ' python3 -B -u -m dashboard.unified $arguments"
     Write-Host '请保留本窗口。若等待 sudo，请输入虚拟机密码并回车（不回显）。按 Ctrl+C 退出。'
@@ -206,9 +263,17 @@ try {
     }
     if ($LASTEXITCODE -notin @(0,130)) {throw "SSH 已退出，返回码 $LASTEXITCODE。请检查上方提示。"}
 } catch {
-    Write-Host $_.Exception.Message -ForegroundColor Red
+    $failure=$_.Exception.Message
+} finally {
+    if ($owner) {
+        try {Clear-HostRule $owner}
+        catch {Write-Warning "未能移除 $ruleName，下次启动将重新核对。$($_.Exception.Message)"}
+    }
+    if ($guard) {$guard.Dispose()}
+}
+# 等待用户回车之前先释放规则和主机锁。
+if ($null -ne $failure) {
+    Write-Host $failure -ForegroundColor Red
     if ($HostMode) {Read-Host '回车关闭'}
     exit 1
-} finally {
-    if ($rule) {$rule | Remove-NetFirewallRule -ErrorAction SilentlyContinue}
 }
