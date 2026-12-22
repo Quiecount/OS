@@ -169,6 +169,27 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/agent/"):
             self.server.assistant.route(self, url, True)
             return
+        if path == "/api/devices/remove":
+            try:
+                body = self.read_json(1024)
+                if set(body) != {"device"} or not isinstance(body["device"], str):
+                    raise ValueError("请指定一个接入端")
+                assistant = getattr(self.server, "assistant", None)
+                if assistant:
+                    assistant.remove_device(self.server.devices, body["device"])
+                else:
+                    self.server.devices.remove(body["device"])
+            except (ValueError, RecursionError):
+                self.json(400, {"error": "只能移除指定的接入设备"})
+            except KeyError:
+                self.json(404, {"error": "设备不存在或已移除"})
+            except RuntimeError as error:
+                self.json(409, {"error": str(error)})
+            except OSError:
+                self.json(500, {"error": "无法保存登记变更，设备未移除。请检查存储空间和写入权限。"})
+            else:
+                self.json(200, {"ok": True})
+            return
         if path == "/api/agent-access":
             try:
                 body = self.read_json(1024)
@@ -303,8 +324,7 @@ class AgentHandler(Handler):
                 if url.query or set(body) - {"session"}:
                     raise ValueError("只允许选择本机采集记录")
                 view = device.read_view(body.get("session"))
-                view["agent"] = self.server.devices.access(identifier)
-                view["name"] = self.server.devices.records[identifier]["name"]
+                view.update(self.server.devices.view_identity(identifier))
                 self.json(HTTPStatus.OK, view)
                 return
             if path == "/agent/batch":

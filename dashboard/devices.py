@@ -9,7 +9,7 @@ import os
 import re
 import secrets
 import shutil
-from threading import Lock, Thread
+from threading import RLock, Thread
 from time import monotonic, time
 
 from .peer import Audit, DEFAULT_ACCESS, EvidenceService
@@ -58,7 +58,14 @@ class RemoteDashboard(Dashboard):
         self.job = None
         self.evidence = EvidenceService()
         self.view_index = {}
+        self.removed = False
         self.restore()
+
+    def require_idle(self):
+        # 请求可能在移除前已取到本设备的引用，不能再开启采集或回放。
+        if self.removed:
+            raise RuntimeError("设备已移除")
+        super().require_idle()
 
     def restore(self):
         for folder in sorted(self.output.glob("session-*"), key=lambda path: path.stat().st_mtime, reverse=True):
@@ -244,6 +251,8 @@ class RemoteDashboard(Dashboard):
 
     def heartbeat(self, ready, problem):
         with self.lock:
+            if self.removed:
+                raise PermissionError("设备已移除")
             now = time()
             self.expire(now)
             self.last_seen, self.ready, self.problem = now, ready, problem
@@ -369,7 +378,7 @@ class Devices:
         self.folder = folder
         self.local = local
         self.agent_address = agent_address
-        self.lock = Lock()
+        self.lock = RLock()
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.audit = Audit(folder)
         self.registry = folder / "devices.json"
@@ -426,7 +435,35 @@ class Devices:
             record = self.records.get(identifier)
             if not record or not token or not secrets.compare_digest(record["secret"], digest(token)):
                 raise PermissionError("采集端身份无效")
-        return self.dashboard_for(identifier)
+            return self.dashboard_for(identifier)
+
+    def remove(self, identifier):
+        """仅撤销登记。保留原设备目录，不让同名新设备继承权限或采集记录。"""
+        if not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f]{32}", identifier):
+            raise ValueError("请指定一个已登记的接入端")
+        with self.lock:
+            device = self.dashboard_for(identifier)
+            with device.lock:
+                device.expire(time())
+                try:
+                    device.require_idle()
+                except RuntimeError as error:
+                    raise RuntimeError("请等待该设备采集、分析或补采结束后再移除") from error
+                updated = self.records.copy()
+                del updated[identifier]
+                # 原子替换成功后才能让内存中的旧身份失效。
+                write_private(self.registry, updated)
+                self.records = updated
+                del self.dashboards[identifier]
+                device.removed = True
+                device.session = None
+
+    def view_identity(self, identifier):
+        with self.lock:
+            record = self.records.get(identifier)
+            if record is None:
+                raise PermissionError("设备已移除")
+            return {"name": record["name"], "agent": dict(record.get("agent", DEFAULT_ACCESS))}
 
     def access(self, identifier):
         with self.lock:
@@ -472,8 +509,8 @@ class Devices:
                 items[0]["detection"] = local.detection()
                 items[0]["alerts"] = sum(local.alert_counts.values())
         with self.lock:
-            records = list(self.records.items())
-        for identifier, record in records:
+            records = [(key, record, self.dashboard_for(key)) for key, record in self.records.items()]
+        for identifier, record, device in records:
             public = {key: record[key] for key in ("name", "hostname", "kernel")}
-            items.append({"id": identifier, "agent": record.get("agent", DEFAULT_ACCESS), **public, **self.dashboard_for(identifier).summary()})
+            items.append({"id": identifier, "agent": record.get("agent", DEFAULT_ACCESS), **public, **device.summary()})
         return {"devices": items, "agent_address": self.agent_address}

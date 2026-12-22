@@ -316,5 +316,17 @@ body[data-viewer]:not([data-self-agent]) [data-view="assistant"] { display: none
 #access-save { margin: 14px 0 4px; }
 .audit-list, #access-audit { max-height: 220px; overflow: auto; margin-top: 8px; }
 .audit-list p, #access-audit p { border-top: 1px solid var(--line); padding: 7px 0; }
-.devices-table .agent-permission { display: block; font-size: 13px; color: var(--muted); padding: 5px 0; margin-top: 4px; }
+.device-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
+.device-controls button { font-size: 13px; padding: 5px 0; white-space: nowrap; }
+.devices-table .agent-permission { color: var(--muted); }
+.device-remove, #remove-error { color: var(--rust); }
+#remove-device { width: min(450px, 94vw); padding: 24px; color: var(--ink); border-radius: 14px; border: 1px solid var(--line); }
+#remove-device::backdrop { background: #12282264; }
+#remove-device h2 { margin: 0; font-size: 20px; }
+#remove-target { background: var(--paper); border-radius: 6px; padding: 10px 12px; font-weight: 600; overflow-wrap: anywhere; }
+#remove-note { color: var(--muted); line-height: 1.7; }
+.remove-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; }
+#remove-confirm { background: var(--rust); border-color: var(--rust); }
+#remove-confirm:hover { background: #7d341d; }
+#remove-result { overflow-wrap: anywhere; color: #225e46; background: #f4f7f4; }
 .devices-table .agent-permission[data-enabled=true] { color: #206a49; font-weight: 600; }
