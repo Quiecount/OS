@@ -52,11 +52,15 @@ OS 应用开发赛道 · 系统工具方向<br>
 
 在中心面板选好设备、场景和采集时长后，接入端通过 HTTPS 主动领取任务，在自己的 openEuler 虚拟机里启动 eBPF 探针。C 加载器读取内核事件，统计次数、计算耗时，把结果和探针运行状态逐行写入 JSONL 文件。
 
+![OSMedic 系统总体架构。各台 openEuler 主机采集六类内核事件，诊断中心保存记录并分析，用户在网页面板查看告警和根因。](docs/figures/architecture-overview.png)
+
+*图 2(a)　OSMedic 系统总体架构*　[查看 SVG](docs/figures/architecture-overview.svg)
+
 中心按设备分别保存每一次采集的记录。采集时，面板随数据到达更新曲线和告警。采集结束后，用户可以回放、查看规则报告或导出原始记录。**这些功能都可以在不配置大模型的情况下使用。**
 
 ![OSMedic 采集与诊断数据流。六类内核事件经映射表或环形缓冲区进入 C 与 libbpf 加载器，生成 JSONL 记录并按设备建立会话，供规则诊断、独立分析和授权问答使用。](docs/figures/architecture.png)
 
-*图 2　OSMedic 采集与诊断数据流*
+*图 2(b)　OSMedic 采集与诊断数据流*　[查看 SVG](docs/figures/architecture.svg)
 
 [数据接口](docs/接口契约.md) · [多机接入](docs/使用指南_多虚拟机采集.md)
 
