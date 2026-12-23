@@ -5,9 +5,9 @@
 // CLI：--duration N   采集 N 秒自动退出（默认无限，Ctrl+C 退出）
 //      --pretty      人类表格输出到 stdout（默认 JSONL）
 //      --pid P       只采集目标进程（0 = 不过滤，改写探针 .rodata）
-// 全量上报无阈值过滤：判定在 Python 引擎层（规则外置，见 docs/开发指南_场景3_IO延迟.md）
+// 全量上报无阈值过滤：判定在 Python 引擎层（规则外置，见 docs/过程性文档/开发指南_场景3_IO延迟.md）
 // AIO 两程序（fentry/fexit）依赖 BTF 跟踪点，挂载失败仅告警降级（块层四程序不受影响）
-// 设计详见 docs/开发指南_场景3_IO延迟.md §四
+// 设计详见 docs/过程性文档/开发指南_场景3_IO延迟.md §四
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

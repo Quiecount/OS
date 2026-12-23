@@ -1,4 +1,4 @@
-// execsnoop：遵守 docs/接口契约.md，默认仅向 stdout 输出 JSON Lines。
+// execsnoop：遵守 docs/过程性文档/接口契约.md，默认仅向 stdout 输出 JSON Lines。
 #include <errno.h>
 #include <getopt.h>
 #include <signal.h>

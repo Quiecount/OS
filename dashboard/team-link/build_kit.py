@@ -41,7 +41,7 @@ def build(state, rpm_path):
             add("team-ca.crt", ca)
             add("join.sh", installer.replace(b"@RPM_SHA256@", sha256(payload).hexdigest().encode()))
             add("connect.py", (HERE / "connect.py").read_bytes())
-            add("README.txt", (ROOT / "docs/team-link.txt").read_bytes())
+            add("README.txt", (ROOT / "docs/过程性文档/team-link.txt").read_bytes())
     Path(tmp.name).replace(archive)
     print(sha256(archive.read_bytes()).hexdigest())
 

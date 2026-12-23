@@ -6,7 +6,7 @@
 //      --pretty         人类表格输出到 stdout（默认 JSONL）
 //      --threshold-us U 只上报耗时 >= U 微秒的 futex（默认 100，改写探针 .rodata）
 //      --pid P          只采集目标进程（0 = 不过滤，改写探针 .rodata）
-// 设计详见 docs/开发指南_场景5_锁竞争.md §四
+// 设计详见 docs/过程性文档/开发指南_场景5_锁竞争.md §四
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

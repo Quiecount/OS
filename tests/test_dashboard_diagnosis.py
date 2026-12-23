@@ -210,7 +210,7 @@ class DashboardDiagnosisTest(unittest.TestCase):
 
     def test_all_six_live_scenes_are_reviewed_in_bounded_batches(self):
         model = self.model()
-        fixture = Path(__file__).resolve().parents[1] / "docs/evidence/six-scene-dashboard-2026-12-08.json"
+        fixture = Path(__file__).resolve().parents[1] / "docs/过程性文档/evidence/six-scene-dashboard-2026-12-08.json"
         original = fixture.read_text(encoding="utf-8")
         self.session.report_path.write_text(original, encoding="utf-8")
         report = self.report()

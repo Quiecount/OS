@@ -1,7 +1,7 @@
 // 探针①：execsnoop —— 追踪系统里每一次进程启动（execve 系统调用）
 // 挂载点：tracepoint/syscalls/sys_enter_execve
 // 数据通路：探针函数 → ringbuf(events) → 用户态加载器打印
-// 这是后续五场景探针的模板，请配合 docs/开发指南_第一支探针execsnoop.md 阅读
+// 这是后续五场景探针的模板，请配合 docs/过程性文档/开发指南_第一支探针execsnoop.md 阅读
 //
 // 注意：本文件由 clang -target bpf 编译成 BPF 字节码，运行在内核里；
 // 写法受 Verifier 约束（无任意循环、栈 ≤512B、只能调 helper 函数）

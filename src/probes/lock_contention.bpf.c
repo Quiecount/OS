@@ -5,7 +5,7 @@
 //   syscalls/sys_exit_futex   —— 配对算耗时，在途计数 -1，>= 阈值才提交事件（防事件洪峰）
 //   sched/sched_process_exit  —— 清理孤儿记录并回滚在途计数（防假并发）
 // 增强轮（2026-11-30）：吸收 dev/yu 平行实现的可取点（并发计数/用户栈/off-CPU），
-//   保留本侧阈值过滤与"探针只采集、聚合在用户态"架构。设计详见 docs/开发指南_场景5_锁竞争.md
+//   保留本侧阈值过滤与"探针只采集、聚合在用户态"架构。设计详见 docs/过程性文档/开发指南_场景5_锁竞争.md
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>

@@ -9,7 +9,7 @@
 //      --baseline-faults R  缺页基线速率（告警阈值 = 基线×5，默认 1000 → 5000 次/s）
 //      --sustain-windows N  MEM_PRESSURE 需连续超阈的 窗数（默认 1）
 // 数据流说明：缺页走内核 counts map 累计（可达百万级/s，逐事件 ringbuf 不可行），
-// 加载器按窗差分；统一裁决在 Python 引擎层（10s 窗 + 置信度 + 严重度，见 docs/接口契约.md）
+// 加载器按窗差分；统一裁决在 Python 引擎层（10s 窗 + 置信度 + 严重度，见 docs/过程性文档/接口契约.md）
 // fentry/fexit out_of_memory（OOM 范围上下文）依赖 BTF，不可用时自动降级为 scope=unknown
 #include <stdio.h>
 #include <stdlib.h>

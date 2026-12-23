@@ -4,7 +4,7 @@
 规则引擎（analysis/engine.py）是唯一真相源；本模块把结构化证据发给大模型做
 交叉复核，返回三态意见（agreement / complementary / conflict），附在报告的
 anomalies[].llm_review（契约 v1.7，只加不改）。任何失败都降级为 unavailable，
-报告其余字段字节级不变。设计见 docs/开发指南_阶段4_LLM报告与可视化.md §二。
+报告其余字段字节级不变。设计见 docs/过程性文档/开发指南_阶段4_LLM报告与可视化.md §二。
 
 六道防线（吸收 dev/mao、dev/yu compare.py 实测设计）：
   1. 面板每次请求使用网页保存的模型（本机模型可免密）。CLI 使用环境变量（OSMEDIC_LLM_API_KEY/GLM_API_KEY 及

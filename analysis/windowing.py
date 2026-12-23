@@ -3,7 +3,7 @@
 
 把加载器的逐事件 JSONL 按内核单调时钟（ts_ns）切成定长窗口，聚合出规则引擎
 所需的窗口指标。collector.py 的全程汇总视图保持不变（旧断言/脚本零改动），
-本模块是规则引擎的专用输入。设计见 docs/开发指南_阶段3_规则诊断引擎.md §三/§四。
+本模块是规则引擎的专用输入。设计见 docs/过程性文档/开发指南_阶段3_规则诊断引擎.md §三/§四。
 
 用法（一般由 analysis/report.py 调用）：
     windows, health, ts_min, ts_max = aggregate(lines, window_seconds)

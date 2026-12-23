@@ -6,7 +6,7 @@
 //   syscalls/sys_exit_recvfrom   —— 配对算请求→响应往返，>= 阈值才上报
 //   sched/sched_process_exit     —— 清理孤儿记录（线程死在配对中）
 // 降维声明：只做赛题"eBPF 实时监控服务性能"；加速/双端缓存/KVM 优化不在范围。
-// 设计详见 docs/开发指南_场景6_网络服务延迟.md
+// 设计详见 docs/过程性文档/开发指南_场景6_网络服务延迟.md
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>

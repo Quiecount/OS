@@ -127,7 +127,7 @@ def summarize_locks(stream, window_seconds):
 
     # TODO(阶段3)：与正常负载基线对比 → 命中规则 → 组装七字段报告
     #   （异常类型/关联对象/关键指标/时间窗口/疑似根因/证据链/建议结论，
-    #     schema 见 docs/开发计划 §四，阶段 3 开工前冻结）
+    #     schema 见 docs/过程性文档/开发计划 §四，阶段 3 开工前冻结）
     return {
         "tool": "osmedic",
         "stage": "skeleton",

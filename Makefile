@@ -55,7 +55,7 @@ $(BUILD)/lock_contention.o: src/loader/lock_contention.c src/events.h
 $(BUILD)/lock_contention: $(BUILD)/lock_contention.o $(BUILD)/lock_contention.bpf.o
 	$(CC) $< -o $@ -lbpf -lelf -lz
 
-# 场景6 的用户态加载器（网络服务延迟，见 docs/开发指南_场景6_网络服务延迟.md）
+# 场景6 的用户态加载器（网络服务延迟，见 docs/过程性文档/开发指南_场景6_网络服务延迟.md）
 $(BUILD)/net_latency.o: src/loader/net_latency.c src/events.h
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall -Isrc -c $< -o $@
@@ -63,7 +63,7 @@ $(BUILD)/net_latency.o: src/loader/net_latency.c src/events.h
 $(BUILD)/net_latency: $(BUILD)/net_latency.o $(BUILD)/net_latency.bpf.o
 	$(CC) $< -o $@ -lbpf -lelf -lz
 
-# 场景3 的用户态加载器（块层配对 + AIO 取回等待，见 docs/开发指南_场景3_IO延迟.md）
+# 场景3 的用户态加载器（块层配对 + AIO 取回等待，见 docs/过程性文档/开发指南_场景3_IO延迟.md）
 $(BUILD)/io_latency.o: src/loader/io_latency.c src/events.h
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall -Isrc -c $< -o $@
@@ -82,7 +82,7 @@ $(BUILD)/syscall_hotspot $(BUILD)/cpu_hog: $(BUILD)/%: src/loader/%.c $(BUILD)/%
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall -I$(BUILD) -Isrc -Isrc/common $< -o $@ -lbpf -lelf -lz -lm
 
-# 场景4 的用户态加载器（内存压力/OOM，见 docs/接口契约.md §2.3.1）
+# 场景4 的用户态加载器（内存压力/OOM，见 docs/过程性文档/接口契约.md §2.3.1）
 $(BUILD)/mem_pressure.o: src/loader/mem_pressure.c src/events.h
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -Wall -Isrc -c $< -o $@

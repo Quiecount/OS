@@ -21,7 +21,7 @@
 ## 2. 仓库结构与文件归置规则
 
 ```
-docs/          # 项目文档：选题分析 / 开发计划 / 系统设计 / 环境指南 / 各阶段开发指南
+docs/          # 过程性文档/（16 篇精选过程 .md + evidence 证据归档 + figures + licenses + team-link）+ 系统大报告与 PPT（预留位）
 src/           # 探针（probes/：execsnoop 完整 + 5 场景骨架）+ 加载器（loader/）+ 事件契约（events.h）；vmlinux.h 由 make 自动生成、不入库
 analysis/      # Python：窗口聚合、基线校准、规则诊断与报告
 dashboard/     # 网页面板：本地 HTTP 服务、采集控制、静态资源
@@ -42,7 +42,7 @@ test.sh        # 一键测试入口（转调 tests/test.sh）
 | LLM 报告生成逻辑 | `report/` |
 | 故障注入程序与脚本 | `faults/`（按场景命名，如 `faults/01_syscall/`） |
 | 测试与回放脚本 | `tests/` |
-| 文档 | `docs/` |
+| 文档 | `docs/过程性文档/`（系统大报告与 PPT 放 `docs/` 根） |
 | 临时脚本 / 二进制产物 | **禁止提交** |
 
 ## 3. 分支模型
@@ -146,10 +146,10 @@ git push origin main         # 尽力推：GitHub 镜像；网络不通就跳过
 1. **文件归置**：生成的每个文件必须放进 §2 表格指定的目录；新建目录需与 §2 规划一致。
 2. **分支安全**：修改与提交前，确认当前分支是用户的个人分支（`dev/mao` 或 `dev/yu`）。除非用户明确声明自己是 quiecount（owner），否则**不得向 `main` 提交任何内容**。
 3. **提交规范**：commit message 遵循 §5；不使用 `--force`；不执行 §6 红线中的任何操作。
-4. **技术依据**：探针挂载点选型、五场景指标与规则、JSON 输出契约、阶段划分，一律以 `docs/开发计划_eBPF异常观测与根因定位工具.md` 为准；本文件与 docs/ 冲突时以 docs/ 为准，并提醒用户更新本文件。
+4. **技术依据**：探针挂载点选型、五场景指标与规则、JSON 输出契约、阶段划分，一律以 `docs/过程性文档/开发计划_eBPF异常观测与根因定位工具.md` 为准；本文件与 docs/ 冲突时以 docs/ 为准，并提醒用户更新本文件。
 5. **eBPF 代码约束**：探针程序必须在 Verifier 约束下可通过（无任意循环、栈 ≤512 字节、只调用内核 helper 函数）；复杂逻辑放在用户态，探针只做采集。
-6. **运行环境**：编译与测试发生在 openEuler 24.03（本机 Hyper-V 虚拟机或 SSH 远程环境，内核 6.6）；Windows 本机不编译 eBPF；开发环境细节见 `docs/团队开发环境搭建指南.md`。
-7. **阶段相关**：只生成与当前阶段相关的代码（当前进度见 §9；阶段任务清单见 docs/开发计划 §五）。用户要求超前实现时，先提醒阶段规划再执行。
+6. **运行环境**：编译与测试发生在 openEuler 24.03（本机 Hyper-V 虚拟机或 SSH 远程环境，内核 6.6）；Windows 本机不编译 eBPF；开发环境细节见 `docs/过程性文档/团队开发环境搭建指南.md`。
+7. **阶段相关**：只生成与当前阶段相关的代码（当前进度见 §9；阶段任务清单见 docs/过程性文档/开发计划 §五）。用户要求超前实现时，先提醒阶段规划再执行。
 8. **语言**：代码注释与文档使用中文或英文均可；与用户沟通跟随用户语言。
 
 ## 9. 状态快照（owner 维护，AI 以此为准）
@@ -179,4 +179,5 @@ git push origin main         # 尽力推：GitHub 镜像；网络不通就跳过
 - 2026-12-09：**dashboard 单前端整合**（owner 拍板"不能分两个前端"）——web 观测台九页面全部并入 dashboard：侧栏新增"分析"组（告警总表/根因分析/诊断报告三视图，左列表右详情，异常列表高度适配屏幕）；场景页新增同场景对比表 + 判定规则面板（/api/rules 实读 conf）+ 历史诊断面板（/api/history 列历史会话，点击经 /api/replay {session} 服务端回放载入——会话制架构的独有能力）；新增 /api/rules、/api/history、会话回放三接口。web/ 目录退役出库（git rm，历史可找回），两侧 8080 服务已停，唯一前端 = http://localhost:8765（ssh -L 隧道）。验证：node 桩 18 断言全过 + VM 实测六故障连环注入（VM /root/chaos.sh 编排：120s 全场景采集错峰注入六故障）两轮 18/19 条异常六场景全爆、复现一致；彩蛋发现：NET_LATENCY 挂 python3 = 面板自身隧道连接被 CPU 饱和拖慢（真实检出，net 场景未过滤自己人——待议）
 - 2026-12-09：dashboard 总览指标趋势改**六图分画**（2×3 网格无切换，owner 反馈"不要切换，每行两个画三行"）；根因分析/诊断报告异常列表高度适配屏幕（340px→calc(100vh−210px)，场景页历史诊断面板不受影响）。**LLM 复核接通 glm-4-flash**（owner 12-07 的 key，只进 VM 环境变量文件 /root/.osmedic_llm_env chmod 600，不入库）——顺带修三处：①TIMEOUT_SECONDS 30→90 + REVIEWS_PER_REQUEST 8→4（实测 glm-4-flash 免费档 ≈10.5s/条，4 条/批 ≈42s，原 30s 超时把正常生成误杀，两次诊断全降级）；②智谱端点加 response_format json_object（实测 glm-4-flash 偶发 explanation 裸值不带引号 → JSON 非法 → schema_invalid 全降级）；③_parse_content 裸值修复兜底（正则补引号后重试）。端到端实测：4 条会话已复核 4/4、四段式齐全、零分歧。AI 复核机制口径（owner 问询后确认）：LLM 拿"结构化证据 + 引擎根因语句"做三态会诊复核（agreement/complementary/conflict），不碰原始事件流，规则结论永不被覆盖
 - 2026-12-09：dashboard UI 调优四件（owner 反馈驱动）——①**单模块页聚焦**：场景 scope 下场景状态只留当前场景一张卡、指标趋势只留当前场景一张大图（240px 通栏），回总览恢复六卡六图（owner："单模块就给我好好单模块"）；②**AI 诊断报告独立页**：从总览挪到侧栏"分析"组第四项（LLM 码），报告全文撑满屏 + 空态引导提示；③总览会话行保留"生成诊断报告"按钮（点击触发后跳 AI 页看结果，owner："按钮留总览、结果单独页"）；④会话行四操作改真按钮样式（生成=深绿主按钮，导入回放/下载原始事件/下载规则报告=白底描边 13px，owner："字太小不明显"；"下载记录"更名"下载原始事件"）。三故障精简车祸实测（VM /root/chaos3.sh：90s 采集错峰注入 syscall+cpu+lock）：10 条异常只落三个被注入场景（syscall 1/cpu 8/lock 1），io/mem/net 零误报，5×SCHED_DELAY 次生链完整
+- 2026-12-23：**dev/yu + dev/mao 合并轮与 docs 重组**（9e52e05→e205c7e→a090f0e→重组提交）：①agent_repair boot_id 修复（9e52e05，Windows 中心 import 兼容）；②dev/yu 1.0.6 线整支合入（e205c7e，--no-ff 干净）——设备移除与重新接入（1a0ae98）、1.0.6 发布（e34d18e）、**新 README**（竞赛版含实测数据/架构图/截图，替换旧版）+ docs/figures + evidence/1.0.5-fix1、1.0.6 与安装包归档 + tests/test_devices、test_unified_launcher；③dev/mao 实验线挑文件吸收（a090f0e）——syscall 探针优化（00fab2a：时间片内复用线程标识+短时延分桶）与内存统计回收修复（d8c8aef：表满回收+失败来源拆分）的 4 个探针/加载器源文件、证据归档两批（evidence/local-20261222 + probe-retest-20261223，设计文档表 4-4/4-5/4-6/4-20~4-25 原始数据）、实验脚本 4 个；**整支合并不可行**（merge-base 5b6b9d7 早于 12-20 大合并，其 dashboard/report 为旧线会大面积冲突）故挑文件；④docs/ 重组为「过程性文档/ + 系统大报告 + PPT（预留）」——16 篇精选过程文档 + evidence/figures/licenses/team-link 迁入 docs/过程性文档/，裁掉 18 篇旧稿（S03-C05 系列/参考功能用例/性能评测等，git 历史可找回），README 53 处相对链接、build_kit.py、Makefile/analysis/src 注释与 tests/test_dashboard_diagnosis.py 夹具路径同步改指新路径。**待验证（次日 VM 测试）：根 make + make -C src + test.sh + pytest——探针代码换了 mao 实验线版本，未经 main 环境编译验证**
 - 2026-12-20：**dev/yu 合并轮——main 吸收 1.0.5 统一安装包线**（merge commit 5275ac4，--no-ff 干净无冲突）：origin/dev/yu (9d1b193) 117 提交/187 文件/+39819 行入 main，内容 = 半秒采集/原始折线缩放/单份事件存储（1.0.4）、按设备授权接入端独立模型问答记忆与审计（1.0.5）、有记忆的诊断 Agent 全家桶（report/agent_*.py 七件）、exec_trace 与 io_latency_learning 等新探针（src/Makefile 独立构建入口）、team-link 双机联调套件、大量验收文档与证据；yu 线已吸收 mao 全部资产（merge-base --is-ancestor 验证：stage1 探针 69fcae3 与多机采集线 5b6b9d7 均在），**gitlab/dev/mao 的 1.0.1 fix（491f044）判定过时未合**——其 Launch.ps1 修复（Invoke-InteractiveSsh 逐字符转发）与 yu 重写版启动器（ssh -tt 原生接管控制台）是竞争实现，密码提示延迟问题 yu 版已等效规避，1.0.1 zip 被 1.0.5 取代，强行合并只会冲突回退。VM 验证（openEuler24）：根 make + make -C src 全绿、test.sh 六场景 01-06 全 PASS、pytest 141/141；**注意新探针须 make -C src 单独构建**（根 Makefile 只含六场景探针，tests/test_exec_trace.py 会提示）
