@@ -54,7 +54,7 @@ powershell.exe -NoProfile -File .\tests\test_unified_launcher.ps1 -Launcher ".\O
 
 ## 发布文件
 
-[下载主机和接入端通用安装包](../../dashboard/packaging/OSMedic-Windows-1.0.6.zip)。ZIP 内只有启动与卸载入口、PowerShell 启动器、使用说明、RPM 及其校验文件。
+[下载主机和接入端通用安装包](packages/OSMedic-Windows-1.0.6.zip)。ZIP 内只有启动与卸载入口、PowerShell 启动器、使用说明、RPM 及其校验文件。
 
 | 文件 | SHA-256 |
 | --- | --- |

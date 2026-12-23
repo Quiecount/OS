@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $env:PSModulePath="$PSHOME\Modules;$env:ProgramFiles\WindowsPowerShell\Modules"
 $ssh="$env:WINDIR\System32\OpenSSH\ssh.exe"
 $scp="$env:WINDIR\System32\OpenSSH\scp.exe"
-$rpm=Join-Path $PSScriptRoot 'osmedic-unified-1.0.6-1.x86_64.rpm'
+$rpm=Join-Path $PSScriptRoot 'osmedic-unified.rpm'
 $hash=(Get-FileHash -LiteralPath $rpm -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($hash -ne (Get-Content -LiteralPath "$PSScriptRoot\runtime.sha256" -Raw).Trim()) { throw '安装包校验失败，请重新解压。' }
 $store=Join-Path $env:LOCALAPPDATA 'OSMedic\Launcher'
@@ -85,7 +85,7 @@ function Show-Setup {
     Add-Type -AssemblyName System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
     $form=New-Object Windows.Forms.Form
-    $form.Text='OSMedic 1.0.6   /   多设备诊断'
+    $form.Text='OSMedic   /   多设备诊断'
     $form.ClientSize=[Drawing.Size]::new(610,565)
     $form.BackColor=[Drawing.ColorTranslator]::FromHtml('#F2F6F3')
     $form.ForeColor=[Drawing.ColorTranslator]::FromHtml('#193B32')
@@ -229,7 +229,7 @@ try {
         Assert-FreePorts @($port)
     }
     Write-Host '正在检查虚拟机。首次 SSH 连接请核对指纹后输入 yes。'
-    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q osmedic-unified-1.0.6-1.x86_64 >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
+    $check=& $ssh @opts $target "test x86_64 = `$(uname -m) && test -r /sys/kernel/btf/vmlinux && if rpm -q @OSMEDIC_PACKAGE_ID@ >/dev/null; then echo READY; else mktemp -d /tmp/osmedic.XXXXXXXX; fi"
     if ($LASTEXITCODE) {throw '连接失败，请检查 SSH 设置及 openEuler x86_64 内核 BTF。'}
     $flag=@($check)[-1]
     $install=''

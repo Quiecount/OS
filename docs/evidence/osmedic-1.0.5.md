@@ -1,6 +1,6 @@
 # OSMedic 1.0.5 接入端诊断与权限实测
 
-2026-12-17，openEuler 24.03 x86_64，Windows Edge。使用[主机和接入端统一包](../../dashboard/packaging/OSMedic-Windows-1.0.5.zip)。测试没有切换正式中心，也没有使用真实团队设备身份、模型密钥或付费 API。
+2026-12-17，openEuler 24.03 x86_64，Windows Edge。使用[主机和接入端统一包](packages/OSMedic-Windows-1.0.5.zip)。测试没有切换正式中心，也没有使用真实团队设备身份、模型密钥或付费 API。
 
 ## 如何开启
 
