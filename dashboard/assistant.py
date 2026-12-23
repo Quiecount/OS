@@ -282,6 +282,14 @@ class Assistant:
         self.workspaces = {}
         self.lock = Lock()
 
+    def remove_device(self, devices, identifier):
+        with self.lock:
+            workspace = self.workspaces.get(identifier)
+            if workspace and workspace.lock.locked():
+                raise RuntimeError("请等待该设备的 Agent 操作结束")
+            devices.remove(identifier)
+            self.workspaces.pop(identifier, None)
+
     def route(self, handler, url, write):
         op = url.path.removeprefix("/api/agent/")
         query = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=bool(self.peer)).items()}
@@ -329,13 +337,15 @@ class Assistant:
                 handler.json(200, result)
                 return
             with self.lock:
+                if not self.peer and device != "local" and device not in handler.server.devices.records:
+                    raise PermissionError("设备已移除")
                 if device not in self.workspaces:
                     self.workspaces[device] = Workspace(self.root / (device + ".db"), dashboard, device == "local", self.peer)
                 workspace = self.workspaces[device]
                 if not self.peer and device != "local":
                     workspace.kernel = handler.server.devices.records[device].get("kernel", "")
-            if write and not workspace.lock.acquire(blocking=False):
-                raise ValueError("该设备仍在处理上一项操作，请稍后重试")
+                if write and not workspace.lock.acquire(blocking=False):
+                    raise ValueError("该设备仍在处理上一项操作，请稍后重试")
             try:
                 if self.peer and op == "chat":
                     with closing(workspace.connect()) as db:

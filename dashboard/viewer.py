@@ -59,7 +59,7 @@ class ViewerHandler(Handler):
             result = self.server.read_view(query.get("session", [None])[0])
         except HTTPError as error:
             message = {404: "中心尚未启用接入端查看，请联系主机更新版本",
-                       401: "中心未认可设备身份，请重新连接采集端",
+                       401: "中心未认可原登记。请核对主机地址，退出并重启接入端，按提示输入新接入码",
                        400: "会话不可用，请切回最新采集"}.get(error.code, "中心读取失败")
             self.json(502, {"error": message})
         except (OSError, ValueError):

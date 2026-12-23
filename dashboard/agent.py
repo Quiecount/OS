@@ -153,14 +153,19 @@ class Agent:
         self.health = health
         self.capture = None
 
+    def enroll(self, code):
+        # 重新登记须换用新凭据。接入码错误或中心不可达时不改动旧身份。
+        token = secrets.token_urlsafe(32) if self.credentials["device"] else self.credentials["token"]
+        reply = self.api.post("enroll", code, {"token": token, "hostname": socket.gethostname(),
+                                               "kernel": platform.release()})
+        credentials = {"device": reply["device"], "token": token}
+        write_private(self.identity, credentials)
+        self.credentials = credentials
+
     def step(self):
+        if not self.credentials["device"]:
+            self.enroll(self.config["code"])
         token, device = self.credentials["token"], self.credentials["device"]
-        if not device:
-            reply = self.api.post("enroll", self.config["code"], {"token": token, "hostname": socket.gethostname(),
-                                                                  "kernel": platform.release()})
-            device = reply["device"]
-            self.credentials["device"] = device
-            write_private(self.identity, self.credentials)
         ready, problem = self.health()
         job = self.api.post("poll", token, {"ready": ready, "problem": problem}, device)["job"]
         if job is None or (self.capture and self.capture.job["id"] != job["id"]):
@@ -219,6 +224,8 @@ class Agent:
                 delay = self.step()
             except (URLError, OSError, ValueError, KeyError) as error:
                 fault = f"中心返回 HTTP {error.code}" if isinstance(error, HTTPError) else str(error)
+                if isinstance(error, HTTPError) and error.code == 401:
+                    fault = "原登记已失效。请核对中心地址，退出接入端后重新启动并输入新接入码。"
                 if fault != reported:
                     print(f"采集端连接异常：{fault}", flush=True)
                 reported, delay = fault, 5

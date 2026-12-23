@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from dashboard.__main__ import AgentHandler, Handler
 from dashboard.agent import Agent, Center, Capture
+from dashboard.assistant import Assistant
 from dashboard.capture import Dashboard
 from dashboard.viewer import viewer_server
 from dashboard.devices import CODE_LIFETIME, ONLINE_FOR, Devices, RemoteDashboard
@@ -31,6 +32,7 @@ class DevicesTest(unittest.TestCase):
         self.serve(agents)
         ui = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.ui_url = f"http://127.0.0.1:{ui.server_port}"
+        self.assistant = ui.assistant = Assistant(self.root / "assistant")
         self.serve(ui)
 
     def serve(self, server):
@@ -70,6 +72,135 @@ class DevicesTest(unittest.TestCase):
                 return state
             sleep(0.03)
         self.fail("remote session did not finish")
+
+    def test_remove_revokes_only_one_registration_and_keeps_recordings(self):
+        a = self.collector("alpha", 12, Event())
+        b = self.collector("beta", 34, Event())
+        first, second = a.credentials["device"], b.credentials["device"]
+        cached = self.devices.dashboard_for(first)
+        cached.last_seen -= ONLINE_FOR + 1
+        old = cached.output / "session-previous"
+        old.mkdir(parents=True)
+        (old / "report.json").write_bytes(b"{}")
+        self.ui("/api/devices/remove", {"device": first})
+        self.assertEqual([d["id"] for d in json.loads(self.ui("/api/devices"))["devices"]], ["local", second])
+        b.step()
+        with self.assertRaises(HTTPError) as revoked:
+            a.step()
+        self.assertEqual(revoked.exception.code, 401)
+        with self.assertRaises(HTTPError) as gone:
+            self.state(a)
+        self.assertEqual(gone.exception.code, 404)
+        restored = Devices(self.devices.folder, self.local, self.agent_url)
+        self.assertEqual(list(restored.records), [second])
+        self.assertEqual((old / "report.json").read_bytes(), b"{}")
+        with self.assertRaises(PermissionError):
+            restored.authenticate(first, a.credentials["token"])
+
+    def test_remove_checks_target_origin_and_listener(self):
+        agent = self.collector("alpha", 12, Event())
+        target = agent.credentials["device"]
+        for body, expected in [({}, 400), ({"device": "local"}, 400), ({"device": []}, 400),
+                               ({"device": "../devices"}, 400), ({"device": "0" * 32}, 404)]:
+            with self.subTest(body=body), self.assertRaises(HTTPError) as error:
+                self.ui("/api/devices/remove", body)
+            self.assertEqual(error.exception.code, expected)
+        for server, origin, expected in [(self.ui_url, "https://other.invalid", 403), (self.agent_url, None, 404)]:
+            req = Request(server + "/api/devices/remove", data=json.dumps({"device": target}).encode(),
+                          headers={"Content-Type": "application/json"})
+            if origin:
+                req.add_header("Origin", origin)
+            with self.assertRaises(HTTPError) as rejected:
+                urlopen(req, timeout=3)
+            self.assertEqual(rejected.exception.code, expected)
+        agent.step()
+
+    def test_remove_refuses_busy_and_preserves_registration_on_write_error(self):
+        agent = self.collector("alpha", 12, Event())
+        target = agent.credentials["device"]
+        remote = self.devices.dashboard_for(target)
+        remote.start("cpu", 15)
+        for phase in ("queued", "delivered"):
+            if phase == "delivered":
+                remote.heartbeat(True, "")
+            with self.assertRaises(HTTPError) as busy:
+                self.ui("/api/devices/remove", {"device": target})
+            self.assertEqual(busy.exception.code, 409)
+        remote.finish_job(remote.job["id"], 0, {}, 0)
+        self.wait_complete(agent)
+        remote.session.independent_status = "running"
+        with self.assertRaises(HTTPError) as busy:
+            self.ui("/api/devices/remove", {"device": target})
+        self.assertEqual(busy.exception.code, 409)
+        remote.session.independent_status = "idle"
+        with patch("dashboard.devices.write_private", side_effect=OSError("disk full")):
+            with self.assertRaises(HTTPError) as failed:
+                self.ui("/api/devices/remove", {"device": target})
+            self.assertEqual(failed.exception.code, 500)
+        agent.step()
+        self.assertIn(target, json.loads(self.devices.registry.read_bytes()))
+        self.ui("/api/devices/remove", {"device": target})
+        with self.assertRaises(RuntimeError):
+            remote.start("cpu", 15)
+
+    def test_remove_waits_for_host_agent_and_denies_old_views(self):
+        agent = self.collector("alpha", 12, Event())
+        other = self.collector("beta", 34, Event())
+        target = agent.credentials["device"]
+        self.ui("/api/agent/history?device=" + target)
+        workspace = self.assistant.workspaces[target]
+        with workspace.lock, self.assertRaises(HTTPError) as busy:
+            self.ui("/api/devices/remove", {"device": target})
+        self.assertEqual(busy.exception.code, 409)
+        agent.step()
+        self.ui("/api/devices/remove", {"device": target})
+        for path in ("view", "evidence", "poll"):
+            with self.subTest(path=path), self.assertRaises(HTTPError) as invalid:
+                agent.api.post(path, agent.credentials["token"], {}, target)
+            self.assertEqual(invalid.exception.code, 401)
+        with self.assertRaises(HTTPError) as missing:
+            self.ui("/api/agent/history?device=" + target)
+        self.assertEqual(missing.exception.code, 404)
+        other.step()
+
+    def test_remove_same_name_uses_id_and_does_not_cancel_other_jobs(self):
+        one = self.collector("alpha", 12, Event())
+        two = Agent({"address": self.agent_url, "code": self.devices.create_code("alpha")["code"]},
+                    self.root / "beta", health=lambda: (True, ""))
+        two.step()
+        target = one.credentials["device"]
+        remaining = self.devices.dashboard_for(two.credentials["device"])
+        remaining.start("cpu", 15)
+        self.ui("/api/devices/remove", {"device": target})
+        self.assertTrue(remaining.summary()["queued"])
+        with self.assertRaises(HTTPError) as repeated:
+            self.ui("/api/devices/remove", {"device": target})
+        self.assertEqual(repeated.exception.code, 404)
+        remaining.stop()
+        self.wait_complete(two)
+        two.step()
+
+    def test_removed_client_can_rejoin_with_new_code_only(self):
+        from dashboard.unified import connect_agent
+        agent = self.collector("alpha", 12, Event())
+        old = agent.credentials.copy()
+        self.devices.set_access(old["device"], {"enabled": True, "history": True, "export": True})
+        self.ui("/api/devices/remove", {"device": old["device"]})
+        with patch("dashboard.unified.getpass", return_value=""), self.assertRaises(SystemExit):
+            connect_agent(agent)
+        self.assertEqual(json.loads(agent.identity.read_bytes()), old)
+        with patch("dashboard.unified.getpass", return_value="invalid"), self.assertRaises(HTTPError):
+            connect_agent(agent)
+        self.assertEqual(json.loads(agent.identity.read_bytes()), old)
+        code = self.devices.create_code("alpha")["code"]
+        with patch("dashboard.unified.getpass", return_value=code):
+            connect_agent(agent)
+        fresh = json.loads(agent.identity.read_bytes())
+        self.assertNotEqual(fresh["device"], old["device"])
+        self.assertNotEqual(fresh["token"], old["token"])
+        self.assertFalse(self.devices.access(fresh["device"])["enabled"])
+        self.assertEqual(self.state(agent)["status"], "idle")
+        Agent(agent.config, agent.folder, health=lambda: (True, "")).step()
 
     def test_capacity_negotiation_and_resume_above_128_mib(self):
         remote = RemoteDashboard(self.root / "remote")
@@ -225,6 +356,7 @@ class DevicesTest(unittest.TestCase):
             self.assertEqual(json.load(response)["session"], "session-mine")
         for path, key, data, code in [
                 ("/api/self", {}, None, 403), ("/api/self?device=local", headers, None, 400),
+                ("/api/devices/remove", headers, b"{}", 405),
                 ("/api/devices", headers, None, 404), ("/api/start", headers, b"{}", 405)]:
             with self.assertRaises(HTTPError) as exc:
                 urlopen(Request(base + path, headers=key, data=data))

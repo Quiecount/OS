@@ -1,7 +1,7 @@
 # OSMedic 1.0.3 验证记录
 
 2026-12-16，在 openEuler 24.03 x86_64 开发虚拟机和 Windows 上验证。
-[统一安装包](../../dashboard/packaging/OSMedic-Windows-1.0.3.zip)保留 1.0.1 的模型配置修复和 1.0.2 的采集扩容。
+[统一安装包](packages/OSMedic-Windows-1.0.3.zip)保留 1.0.1 的模型配置修复和 1.0.2 的采集扩容。
 本次仅验证开发代码和独立安装包，未替换正在运行的正式中心。
 
 ## 模型配置和独立分析

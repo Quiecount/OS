@@ -1,6 +1,6 @@
 Name: osmedic-unified
-Version: 1.0.5
-Release: 1
+Version: 1.0.6
+Release: 2
 Summary: OSMedic dashboard and guest viewer
 License: LicenseRef-OSMedic
 Source0: runtime.tar.gz

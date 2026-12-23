@@ -95,6 +95,21 @@ def display(config, identity, agent=None):
             agent.run()
 
 
+def connect_agent(agent):
+    if agent.credentials["device"]:
+        try:
+            return agent.step()
+        except HTTPError as error:
+            if error.code != 401:
+                raise
+            print("中心未认可原登记。请核对主机地址，确认重新接入后输入新码。")
+    code = getpass("请输入主机生成的一次性接入码，直接回车取消\n").strip()
+    if not code:
+        sys.exit("已取消接入，原身份未更改。")
+    agent.enroll(code)
+    return agent.step()
+
+
 def client(args, service):
     if service:
         print("系统采集服务已运行，仅启动查看面板。")
@@ -126,12 +141,7 @@ def client(args, service):
             sys.exit("请先从主机获取 team-ca.crt，放到启动器旁。")
         config = {"address": url, "ca": str(CERT), "code": ""}
         agent = Agent(config, TEAM)
-        if not agent.credentials["device"]:
-            config["code"] = getpass("请输入主机生成的一次性接入码并回车\n").strip()
-            if not config["code"]:
-                sys.exit("首次接入需要接入码。")
-        agent.step()
-        config["code"] = ""
+        connect_agent(agent)
         write_private(config_path, config)
         print("已连接到 " + url + "，请保留此窗口。")
         display(config, agent.credentials, agent)

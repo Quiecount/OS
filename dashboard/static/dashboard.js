@@ -73,7 +73,7 @@ if (readOnly) {
   if (key) sessionStorage.setItem("viewKey", key);
   history.replaceState(null, "", location.pathname);
   byId("viewer-toolbar").hidden = false;
-  document.title = "本机诊断 · OSMedic";
+  document.title = "OSMedic · 本机诊断";
 }
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -331,6 +331,9 @@ function updateBatch() {
     button.disabled = unavailable || count === 0;
     button.textContent = (action === "start" ? "批量开始" : "批量停止") + (count ? " · " + count : "");
   }
+  for (const button of byId("device-rows").querySelectorAll(".device-remove")) {
+    button.disabled = unavailable || button.dataset.busy === "true";
+  }
   for (const input of byId("device-rows").querySelectorAll("input")) {
     input.checked = picked.has(input.value);
     input.disabled = unavailable || (!input.checked && input.dataset.offline === "true");
@@ -478,6 +481,53 @@ byId("access-form").onsubmit = async event => {
   finally { byId("access-save").disabled = false; }
 };
 
+let removeNoticeTimer;
+const removeDialog = byId("remove-device");
+const removeConfirm = byId("remove-confirm");
+const removeError = byId("remove-error");
+const removeResult = byId("remove-result");
+function askRemove(device) {
+  if (readOnly || device.id === "local" || batchPending) return;
+  removeDialog.dataset.device = device.id;
+  byId("remove-target").textContent = device.name + " · " + device.hostname + " · " + device.id.slice(-8);
+  removeError.hidden = removeResult.hidden = true;
+  removeDialog.showModal();
+}
+byId("remove-cancel").onclick = () => removeDialog.close();
+removeDialog.oncancel = event => { if (removeConfirm.disabled) event.preventDefault(); };
+byId("remove-form").onsubmit = async event => {
+  event.preventDefault();
+  if (!removeDialog.open || removeConfirm.disabled || readOnly) return;
+  const id = removeDialog.dataset.device;
+  const device = devices.find(d => d.id === id);
+  if (!device || device.id === "local") {
+    removeDialog.close();
+    return;
+  }
+  removeConfirm.disabled = byId("remove-cancel").disabled = true;
+  removeError.hidden = true;
+  try {
+    const response = await fetch("/api/devices/remove", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({device: id}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "移除失败，请刷新后重试");
+    picked.delete(id);
+    byId("batch-result").hidden = true;
+    removeDialog.close();
+    removeResult.textContent = "已移除 " + device.name + "，原采集文件和报告已保留。";
+    removeResult.hidden = false;
+    window.clearTimeout(removeNoticeTimer);
+    removeNoticeTimer = window.setTimeout(() => { removeResult.hidden = true; }, 6000);
+    await refresh();
+  } catch (error) {
+    removeError.textContent = error.message || "无法连接中心，请先刷新设备列表";
+    removeError.hidden = false;
+  } finally {
+    removeConfirm.disabled = byId("remove-cancel").disabled = false;
+  }
+};
+
 function renderDevices() {
   for (const id of picked) if (!devices.some(d => d.id === id)) picked.delete(id);
   byId("show-enroll").hidden = !agentAddress;
@@ -520,7 +570,16 @@ function renderDevices() {
       permissions.dataset.enabled = String(Boolean(device.agent?.enabled));
       permissions.setAttribute("aria-label", device.name + " 接入端权限设置");
       permissions.onclick = () => manageAccess(device);
-      action.append(permissions);
+      const remove = el("button", "移除设备", "text-action device-remove");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "移除设备 " + device.name);
+      const busy = device.queued || ["running", "stopping", "analyzing"].includes(device.capture_status);
+      remove.dataset.busy = String(Boolean(busy));
+      if (busy) remove.title = "请等待该设备采集和分析结束";
+      remove.onclick = () => askRemove(device);
+      const controls = el("div", undefined, "device-controls");
+      controls.append(link, permissions, remove);
+      action.append(controls);
     }
     const status = el("td", capture);
     if (device.detection && !device.queued) {

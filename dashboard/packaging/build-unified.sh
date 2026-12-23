@@ -9,8 +9,8 @@ mkdir -p "$work"/{SOURCES,BUILD,BUILDROOT,RPMS,SRPMS} output/packages
 make -B CLANG="clang -ffile-prefix-map=$PWD=." CC="gcc -ffile-prefix-map=$PWD=." build/{syscall_hotspot,cpu_hog,io_latency,mem_pressure,lock_contention,net_latency} \
      build/{io_latency,mem_pressure,lock_contention,net_latency}.bpf.o
 tar czf "$work/SOURCES/runtime.tar.gz" dashboard/*.py dashboard/static/*.js dashboard/static/*.html \
-    dashboard/static/*.css dashboard/team-link/prepare.sh analysis/*.py analysis/rules/*.conf report/*.py \
+    dashboard/static/*.css dashboard/static/osmedic.svg dashboard/team-link/prepare.sh analysis/*.py analysis/rules/*.conf report/*.py \
     build/{syscall_hotspot,cpu_hog,io_latency,mem_pressure,lock_contention,net_latency} \
     build/{io_latency,mem_pressure,lock_contention,net_latency}.bpf.o
-"${RPMBUILD:-rpmbuild}" -bb --define "_topdir $work" dashboard/packaging/osmedic-unified.spec
+"${RPMBUILD:-rpmbuild}" -bb --define "_buildhost osmedic" --define "_topdir $work" dashboard/packaging/osmedic-unified.spec
 cp "$work"/RPMS/x86_64/osmedic-unified-*.rpm output/packages/

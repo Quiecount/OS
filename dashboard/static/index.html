@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>太卡了先生 · 系统诊断</title>
+  <title>OSMedic · 系统诊断</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/osmedic.svg">
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="stylesheet" href="/assistant.css">
   <script defer src="/assistant.js"></script>
@@ -14,8 +15,8 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <div><strong>太卡了先生</strong><small>OSMEDIC</small></div>
+        <img class="brand-mark" src="/osmedic.svg" alt="" width="44" height="44">
+        <strong>OSMedic</strong>
       </div>
       <a class="nav-item device-nav" id="device-nav" href="#devices">设备列表</a>
       <div id="diagnostic-nav" hidden>
@@ -85,8 +86,9 @@
             </div>
           </section>
           <p class="device-note" id="batch-result" role="status" hidden></p>
+          <p class="device-note" id="remove-result" role="status" hidden></p>
           <table class="devices-table" id="device-table" hidden>
-            <thead><tr><th scope="col">设备</th><th scope="col">连接状态</th><th scope="col">采集状态</th><th scope="col">最近心跳</th><th scope="col">查看</th></tr></thead>
+            <thead><tr><th scope="col">设备</th><th scope="col">连接状态</th><th scope="col">采集状态</th><th scope="col">最近心跳</th><th scope="col">操作</th></tr></thead>
             <tbody id="device-rows"></tbody>
           </table>
           <p class="device-note" id="device-note" hidden>中心尚未启用远程采集端接入。可以先打开中心虚拟机的诊断。</p>
@@ -282,6 +284,18 @@
         </div>
         <div class="panel" id="a-comparison"></div>
       </section>
+      <dialog id="remove-device" aria-labelledby="remove-title" aria-describedby="remove-target remove-note">
+        <form id="remove-form">
+          <h2 id="remove-title">移除这台接入设备？</h2>
+          <p id="remove-target"></p>
+          <p id="remove-note">旧身份将立即失效。中心保留原采集文件和报告，移除后无法从设备列表查看。重新接入需要新接入码，历史记录和问答权限不会自动转移。</p>
+          <p id="remove-error" role="alert" hidden></p>
+          <div class="remove-actions">
+            <button type="button" class="line-btn" id="remove-cancel" autofocus>取消</button>
+            <button type="submit" class="primary" id="remove-confirm">确认移除</button>
+          </div>
+        </form>
+      </dialog>
       <dialog id="agent-access" class="assist">
         <form id="access-form">
           <div class="assist-bar"><h2 id="access-title">接入端权限</h2><button type="button" class="line-btn" id="access-close">关闭</button></div>
