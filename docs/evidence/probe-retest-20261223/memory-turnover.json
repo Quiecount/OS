@@ -1,0 +1,34 @@
+{
+  "fixed": {
+    "children": 4608,
+    "observed": 4608,
+    "last_512": 512,
+    "health": {
+      "scene": "mem",
+      "type": "health",
+      "ringbuf_dropped": 0,
+      "tracking_failures": 0,
+      "aggregation_dropped": 0,
+      "totals_failures": 0,
+      "totals_full": 0,
+      "mmap_tracking_failures": 0,
+      "reclaimed_instances": 4671
+    }
+  },
+  "control": {
+    "children": 4608,
+    "observed": 4028,
+    "last_512": 0,
+    "health": {
+      "scene": "mem",
+      "type": "health",
+      "ringbuf_dropped": 0,
+      "tracking_failures": 135493,
+      "aggregation_dropped": 0,
+      "totals_failures": 135493,
+      "totals_full": 135493,
+      "mmap_tracking_failures": 0,
+      "reclaimed_instances": 0
+    }
+  }
+}

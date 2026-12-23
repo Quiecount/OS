@@ -10,12 +10,14 @@ def summarize(report):
     cases = report["cases"]
     phases = report.get("phases", {})
     full = report["profile"] == "full"
+    identity = report.get("syscall_identity", "exit-only" if report.get("cached_exit") else "off")
+    identity_label = {"exit-only": "仅出口", "time-slice": "同一调度时间片", "off": "关闭"}.get(identity, "未知")
     lines = ["# 场景 1–2 质量评测结果", "",
              f"- 开始时间：{report['started_at']}",
              f"- 完成时间：{report.get('finished_at') or '尚未完成'}",
              f"- 当前阶段：{report.get('active_phase') or '已结束'}",
              f"- 环境：{report['kernel']}，{report['logical_cpus']} 个逻辑 CPU；配置 {report['profile']}",
-             f"- syscall 退出身份缓存：{'开启' if report.get('cached_exit') else '关闭'}",
+             f"- syscall身份缓存为{identity_label}",
              "- 以下门槛为项目建议目标，不是赛事官方优秀分数线。", "",
              "执行成功、指标达标和场景覆盖完整是三个不同结论。未完成项目不记为通过。", ""]
 

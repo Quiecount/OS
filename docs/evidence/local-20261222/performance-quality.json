@@ -1,0 +1,246 @@
+{
+  "revision": "879fa18",
+  "profile": "full",
+  "started_at": "2026-12-22T19:51:14.319642+00:00",
+  "finished_at": "2026-12-22T20:17:13.701711+00:00",
+  "performance": {
+    "execution": "completed",
+    "elapsed_s": 1242.7433006669999,
+    "results": {
+      "syscall": {
+        "runs": {
+          "off": [
+            {
+              "throughput_per_s": 388154.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 388823.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 391470.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 389392.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 385969.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 391320.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 384398.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 389350.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 390507.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 384360.0,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            }
+          ],
+          "on": [
+            {
+              "throughput_per_s": 341598.0,
+              "monitor_rss_kib": 15392,
+              "monitor_cpu_percent_one_core": 0.13333333333333333
+            },
+            {
+              "throughput_per_s": 332796.0,
+              "monitor_rss_kib": 15428,
+              "monitor_cpu_percent_one_core": 0.13333333333333333
+            },
+            {
+              "throughput_per_s": 337921.0,
+              "monitor_rss_kib": 15404,
+              "monitor_cpu_percent_one_core": 0.06666666666666667
+            },
+            {
+              "throughput_per_s": 334052.0,
+              "monitor_rss_kib": 15260,
+              "monitor_cpu_percent_one_core": 0.06666666666666667
+            },
+            {
+              "throughput_per_s": 334360.0,
+              "monitor_rss_kib": 15412,
+              "monitor_cpu_percent_one_core": 0.1
+            },
+            {
+              "throughput_per_s": 333567.0,
+              "monitor_rss_kib": 15408,
+              "monitor_cpu_percent_one_core": 0.03333333333333333
+            },
+            {
+              "throughput_per_s": 335474.0,
+              "monitor_rss_kib": 15416,
+              "monitor_cpu_percent_one_core": 0.13333333333333333
+            },
+            {
+              "throughput_per_s": 334415.0,
+              "monitor_rss_kib": 15396,
+              "monitor_cpu_percent_one_core": 0.36666666666666664
+            },
+            {
+              "throughput_per_s": 337424.0,
+              "monitor_rss_kib": 15404,
+              "monitor_cpu_percent_one_core": 0.1
+            },
+            {
+              "throughput_per_s": 335331.0,
+              "monitor_rss_kib": 15420,
+              "monitor_cpu_percent_one_core": 0.13333333333333333
+            }
+          ]
+        },
+        "median": {
+          "off": 389086.5,
+          "on": 334873.0
+        },
+        "throughput_loss_percent": 13.933534059906982,
+        "baseline_cv": 0.006799252064249037,
+        "environment_stable": true,
+        "sufficient_sample_size": true,
+        "target_met": false
+      },
+      "cpu": {
+        "runs": {
+          "off": [
+            {
+              "throughput_per_s": 1375.88,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1380.19,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1341.45,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1394.33,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1341.7,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1383.7,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1392.71,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1379.9,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1384.06,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            },
+            {
+              "throughput_per_s": 1381.97,
+              "monitor_rss_kib": null,
+              "monitor_cpu_percent_one_core": null
+            }
+          ],
+          "on": [
+            {
+              "throughput_per_s": 1346.39,
+              "monitor_rss_kib": 16460,
+              "monitor_cpu_percent_one_core": 0.4666666666666667
+            },
+            {
+              "throughput_per_s": 1369.95,
+              "monitor_rss_kib": 16472,
+              "monitor_cpu_percent_one_core": 0.5333333333333333
+            },
+            {
+              "throughput_per_s": 1402.01,
+              "monitor_rss_kib": 16316,
+              "monitor_cpu_percent_one_core": 0.5333333333333333
+            },
+            {
+              "throughput_per_s": 1380.04,
+              "monitor_rss_kib": 16372,
+              "monitor_cpu_percent_one_core": 0.5333333333333333
+            },
+            {
+              "throughput_per_s": 1380.59,
+              "monitor_rss_kib": 16348,
+              "monitor_cpu_percent_one_core": 0.4666666666666667
+            },
+            {
+              "throughput_per_s": 1389.06,
+              "monitor_rss_kib": 16448,
+              "monitor_cpu_percent_one_core": 0.5333333333333333
+            },
+            {
+              "throughput_per_s": 1383.08,
+              "monitor_rss_kib": 16440,
+              "monitor_cpu_percent_one_core": 0.43333333333333335
+            },
+            {
+              "throughput_per_s": 1388.66,
+              "monitor_rss_kib": 16440,
+              "monitor_cpu_percent_one_core": 0.43333333333333335
+            },
+            {
+              "throughput_per_s": 1376.02,
+              "monitor_rss_kib": 16468,
+              "monitor_cpu_percent_one_core": 0.43333333333333335
+            },
+            {
+              "throughput_per_s": 1381.09,
+              "monitor_rss_kib": 16408,
+              "monitor_cpu_percent_one_core": 0.43333333333333335
+            }
+          ]
+        },
+        "median": {
+          "off": 1381.08,
+          "on": 1380.84
+        },
+        "throughput_loss_percent": 0.017377704405252548,
+        "baseline_cv": 0.013657054710896621,
+        "environment_stable": true,
+        "sufficient_sample_size": true,
+        "target_met": true
+      }
+    }
+  }
+}

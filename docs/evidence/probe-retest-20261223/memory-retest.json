@@ -1,0 +1,27 @@
+{
+  "health": {
+    "scene": "mem",
+    "type": "health",
+    "ringbuf_dropped": 0,
+    "tracking_failures": 0,
+    "aggregation_dropped": 0,
+    "totals_failures": 0,
+    "totals_full": 0,
+    "mmap_tracking_failures": 0,
+    "reclaimed_instances": 795
+  },
+  "counts": {
+    "TN": 98,
+    "TP": 59
+  },
+  "n": 157,
+  "positive": 59,
+  "negative": 98,
+  "max_parallel": 16,
+  "seconds": 25,
+  "source_indices": [
+    143,
+    299
+  ],
+  "sha256": "ea704b835573a79ebee075692eefe2c1b42ed968263e229cb6dd151d2475f3df"
+}

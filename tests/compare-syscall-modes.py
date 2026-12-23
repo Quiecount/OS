@@ -10,7 +10,7 @@ import statistics
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-TRIALS = 10
+TRIALS = 14
 SECONDS = 15
 
 
@@ -25,7 +25,8 @@ def main():
     bench = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bench)
     bench.OUT = folder
-    modes = {"off": [], "percpu": [], "shared": ["--shared-stats"],
+    modes = {"off": [], "percpu": ["--uncached"], "shared": ["--uncached", "--shared-stats"],
+             "slice_percpu": [], "slice_shared": ["--shared-stats"],
              "cached_percpu": ["--cached-exit"],
              "cached_shared": ["--cached-exit", "--shared-stats"]}
     report = {"kernel": os.uname().release, "trials": TRIALS, "seconds": SECONDS,

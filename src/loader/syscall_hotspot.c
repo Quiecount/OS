@@ -22,7 +22,7 @@ static unsigned int slow_min_samples = 20;
 static int output_histogram;
 static int stats_cpus = 1;
 static int shared_stats;
-static int cached_exit_identity;
+static int cached_exit_identity = 2;
 
 #include "window_merge.h"
 
@@ -250,6 +250,7 @@ int main(int argc, char **argv)
         {"slow-min-samples", required_argument, NULL, 'n'},
         {"histogram", no_argument, NULL, 'H'},
         {"shared-stats", no_argument, NULL, 'S'},
+        {"uncached", no_argument, NULL, 'U'},
         {"cached-exit", no_argument, NULL, 'C'},
         {"help", no_argument, NULL, 'h'},
         {0, 0, 0, 0},
@@ -290,9 +291,10 @@ int main(int argc, char **argv)
         case 'n': if (parse_positive(optarg, &slow_min_samples)) return 2; break;
         case 'H': output_histogram = 1; break;
         case 'S': shared_stats = 1; break;
+        case 'U': cached_exit_identity = 0; break;
         case 'C': cached_exit_identity = 1; break;
         case 'h':
-            fputs("syscall_hotspot [-o FILE|-] [-i SEC | --interval-ms 500|1000] [-d SEC] [-t TOP] [--baseline-rate CALLS/S] [--min-rate CALLS/S] [--slow-us US] [--slow-min-samples N] [--histogram] [--shared-stats] [--cached-exit (experimental)]\n", stderr);
+            fputs("syscall_hotspot [-o FILE|-] [-i SEC | --interval-ms 500|1000] [-d SEC] [-t TOP] [--baseline-rate CALLS/S] [--min-rate CALLS/S] [--slow-us US] [--slow-min-samples N] [--histogram] [--shared-stats] [--uncached | --cached-exit]\n", stderr);
             return 0;
         default: return 2;
         }

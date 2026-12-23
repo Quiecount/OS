@@ -1,0 +1,54 @@
+{
+  "revision": "879fa18",
+  "start": "2026-12-22T19:51:03+08:00",
+  "samples_including_exit": 963,
+  "observed_8h_sec": 28800.001,
+  "exit_sec": 28810.835,
+  "exit_codes": {
+    "syscall_hotspot": 0,
+    "cpu_hog": 0,
+    "io_latency": 0,
+    "mem_pressure": 0,
+    "lock_contention": 0,
+    "net_latency": 0
+  },
+  "rss_sum_kib": {
+    "5": 44932,
+    "7200": 45780,
+    "28800": 45784
+  },
+  "max_sampled_rss_sum_kib": 45784,
+  "log_growth_bytes": 978181304,
+  "log_growth_mib": 932.8663864135742,
+  "health_at_exit": [
+    {
+      "scene": "io",
+      "type": "health",
+      "ringbuf_dropped": 0,
+      "tracking_failures": 0,
+      "partial_completions": 0,
+      "requeues": 0,
+      "active_requests": 0,
+      "aio_unmatched": 0,
+      "aio_unreadable": 0,
+      "aio_oversize_batches": 0
+    },
+    {
+      "scene": "mem",
+      "type": "health",
+      "ringbuf_dropped": 0,
+      "tracking_failures": 21344962,
+      "aggregation_dropped": 0
+    },
+    {
+      "scene": "lock",
+      "type": "health",
+      "ringbuf_dropped": 0
+    },
+    {
+      "scene": "net",
+      "type": "health",
+      "ringbuf_dropped": 0
+    }
+  ]
+}

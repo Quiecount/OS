@@ -1,0 +1,126 @@
+{
+  "version": "879fa18",
+  "start": "2026-12-22T22:11:10+08:00",
+  "end": "2026-12-22T22:41:11+08:00",
+  "duration_s": 1800,
+  "wall_s": 1801.0,
+  "concurrent": "8h loader suite on same VM",
+  "scenes": {
+    "syscall_hotspot": {
+      "exit_code": 0,
+      "bytes": 9137546,
+      "sha256": "5224708d3ec7724281c62fdb1f3aaf3c15d757af20d08af5a5201b02f52aeb7a",
+      "record_types": {
+        "syscall_metric": 17990,
+        "diagnosis": 3421
+      },
+      "parse_errors": 0,
+      "first_ts_ns": 8888251169667,
+      "last_ts_ns": 10687759920538,
+      "incomplete_rows": 0,
+      "health": []
+    },
+    "cpu_hog": {
+      "exit_code": 0,
+      "bytes": 29027554,
+      "sha256": "3801d7e83ee0f10c05b14dfe9e9a1a843494ff2c2d5b3824b0923aae6cbb921f",
+      "record_types": {
+        "cpu_metric": 17990,
+        "scheduler_metric": 1799,
+        "diagnosis": 99
+      },
+      "parse_errors": 0,
+      "first_ts_ns": 8888038225107,
+      "last_ts_ns": 10687382042675,
+      "incomplete_rows": 0,
+      "health": []
+    },
+    "io_latency": {
+      "exit_code": 0,
+      "bytes": 462815,
+      "sha256": "ef372055f3cf438f72d2941caae83d3fb246352c6170a7f1bb05f1eae1b5d0d2",
+      "record_types": {
+        "io": 2010
+      },
+      "parse_errors": 0,
+      "first_ts_ns": 8886978029717,
+      "last_ts_ns": 10686133049125,
+      "incomplete_rows": 0,
+      "health": [
+        {
+          "scene": "io",
+          "type": "health",
+          "ringbuf_dropped": 0,
+          "tracking_failures": 0,
+          "partial_completions": 0,
+          "requeues": 0,
+          "active_requests": 0,
+          "aio_unmatched": 0,
+          "aio_unreadable": 0,
+          "aio_oversize_batches": 0
+        }
+      ]
+    },
+    "mem_pressure": {
+      "exit_code": 0,
+      "bytes": 11909225,
+      "sha256": "d5e333506f72acf25e62a8db11819bb97c54f89959685af60fae1c4d5d27324f",
+      "record_types": {
+        "mem_metric": 23652,
+        "diagnosis": 5
+      },
+      "parse_errors": 0,
+      "first_ts_ns": 8887862690490,
+      "last_ts_ns": 10687152318623,
+      "incomplete_rows": 0,
+      "health": [
+        {
+          "scene": "mem",
+          "type": "health",
+          "ringbuf_dropped": 0,
+          "tracking_failures": 0,
+          "aggregation_dropped": 0
+        }
+      ]
+    },
+    "lock_contention": {
+      "exit_code": 0,
+      "bytes": 969186,
+      "sha256": "0ec9c5be5daaf45965b40eb426d3a80e13426b3c4a22d38329f652c62f35e01e",
+      "record_types": {
+        "lock": 4042,
+        "lock_stack": 17
+      },
+      "parse_errors": 0,
+      "first_ts_ns": 8886897530644,
+      "last_ts_ns": 10686661083341,
+      "incomplete_rows": 0,
+      "health": [
+        {
+          "scene": "lock",
+          "type": "health",
+          "ringbuf_dropped": 0
+        }
+      ]
+    },
+    "net_latency": {
+      "exit_code": 0,
+      "bytes": 631,
+      "sha256": "4f114b29679fd791404d73ab35dd3c10e58730ed7f4fdb7dc762f95722f76f4f",
+      "record_types": {
+        "net": 3
+      },
+      "parse_errors": 0,
+      "first_ts_ns": 9591235131687,
+      "last_ts_ns": 10491378851365,
+      "incomplete_rows": 0,
+      "health": [
+        {
+          "scene": "net",
+          "type": "health",
+          "ringbuf_dropped": 0
+        }
+      ]
+    }
+  }
+}

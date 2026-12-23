@@ -57,6 +57,10 @@ static unsigned int sustain_windows = 1;
 static unsigned int pid_filter = 0;
 static unsigned long long aggregation_dropped = 0;
 static struct mem_previous previous[P2_ROWS];
+static unsigned long long reclaimed;
+struct mem_health {
+    __u64 totals_failed, ringbuf_dropped, mmap_failed, totals_full;
+};
 static char win_start[48], win_end[48];   // 当前窗口起止（墙钟 ISO，仅信息性）
 static unsigned long long now_ns;         // 当前窗口结束时刻（单调钟）
 
@@ -125,13 +129,18 @@ static void diagnosis(const struct ev_common *c, unsigned long long generation,
 }
 
 // RSS 只在仍是同一进程实例时读取。start_boottime 与 /proc starttime 同源，后者按 tick 截断。
-static bool read_rss(const struct p2_process *key, unsigned long long *rss)
+static bool read_rss(const struct p2_process *key, unsigned long long *rss, bool *gone)
 {
     char path[64], line[4096];
     unsigned long long ticks = 0, resident, size;
     snprintf(path, sizeof(path), "/proc/%u", key->pid);
     int dir = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dir < 0) return false;
+    if (dir < 0) {
+        // procfs 拒绝访问、瞬时读取失败均不能视为进程退出。
+        if (errno == ENOENT && kill(key->pid, 0) < 0 && errno == ESRCH)
+            *gone = true;
+        return false;
+    }
     int stat_fd = openat(dir, "stat", O_RDONLY | O_CLOEXEC);
     if (stat_fd < 0) { close(dir); return false; }
     FILE *f = fdopen(stat_fd, "r");
@@ -147,7 +156,13 @@ static bool read_rss(const struct p2_process *key, unsigned long long *rss)
         p = next + 1;
     }
     long hz = sysconf(_SC_CLK_TCK), page_size = sysconf(_SC_PAGESIZE);
-    if (hz <= 0 || page_size <= 0 || ticks != key->start_ns / (1000000000ULL / hz)) { close(dir); return false; }
+    if (hz <= 0 || page_size <= 0 || !ticks || !key->start_ns) { close(dir); return false; }
+    if (ticks != key->start_ns / (1000000000ULL / hz)) {
+        // 只回收已被更晚的进程实例复用的 PID，留出一个 tick 的取整误差。
+        *gone = ticks > key->start_ns / (1000000000ULL / hz) + 1;
+        close(dir);
+        return false;
+    }
     int rss_fd = openat(dir, "statm", O_RDONLY | O_CLOEXEC);
     close(dir);
     if (rss_fd < 0) return false;
@@ -158,7 +173,7 @@ static bool read_rss(const struct p2_process *key, unsigned long long *rss)
     return ok;
 }
 
-// 每窗口：drain counts map（累计值差分，不删除）→ mem_metric 行 + MEM_PRESSURE 告警
+// 每窗口：drain counts map（累计值差分，遍历结束再回收退出实例）→ mem_metric 行 + MEM_PRESSURE 告警
 static int emit_window(struct bpf_object *obj, double seconds, bool incomplete)
 {
     struct p2_process key = {}, next;
@@ -170,7 +185,8 @@ static int emit_window(struct bpf_object *obj, double seconds, bool incomplete)
     struct p2_mem_stats *values = calloc((size_t)cpus, sizeof(*values));
     if (!values) return -1;
     int fd = bpf_map__fd(map), result = -1;
-    unsigned int visited = 0;
+    unsigned int visited = 0, expired_count = 0;
+    unsigned int expired[P2_ROWS];
     while (bpf_map_get_next_key(fd, have_key ? &key : NULL, &next) == 0) {
         key = next; have_key = true;
         if (++visited > P2_ROWS) { errno = EOVERFLOW; goto done; }
@@ -183,7 +199,13 @@ static int emit_window(struct bpf_object *obj, double seconds, bool incomplete)
         }
         struct mem_previous *prev = NULL;
         for (unsigned int i = 0; i < P2_ROWS; i++) {
-            if (!previous[i].used || !memcmp(&previous[i].key, &key, sizeof(key))) { prev = &previous[i]; break; }
+            // 回收后可能出现空洞。先找已有实例，不能遇到空槽就重置差分。
+            if (!previous[i].used) {
+                if (!prev) prev = &previous[i];
+            } else if (!memcmp(&previous[i].key, &key, sizeof(key))) {
+                prev = &previous[i];
+                break;
+            }
         }
         if (!prev) { aggregation_dropped++; continue; }
         unsigned long long faults = total.faults - prev->value.faults;
@@ -191,7 +213,11 @@ static int emit_window(struct bpf_object *obj, double seconds, bool incomplete)
         unsigned long long bytes = total.mmap_bytes - prev->value.mmap_bytes;
         unsigned long long failures = total.mmap_failures - prev->value.mmap_failures;
         unsigned long long rss = 0;
-        bool rss_valid = read_rss(&key, &rss);
+        bool gone = false;
+        bool rss_valid = read_rss(&key, &rss, &gone);
+        // 至少保留末次有增量的窗口。确认进程消失且下一次差分为零后再删。
+        if (gone && prev->used && !faults && !calls && !failures && !bytes)
+            expired[expired_count++] = (unsigned int)(prev - previous);
         bool growth_valid = rss_valid && prev->rss_valid && now_ns > prev->sampled_ns;
         double growth = growth_valid ? ((long long)rss - (long long)prev->rss) / ((now_ns - prev->sampled_ns) / 1e9) : 0;
         unsigned int streak = 0;
@@ -229,7 +255,16 @@ static int emit_window(struct bpf_object *obj, double seconds, bool incomplete)
                       "检查工作集变化、mmap 行为和 cgroup 内存限额");
         }
     }
-    result = errno == ENOENT ? 0 : -1;
+    if (errno != ENOENT) goto done;
+    // 不能边遍历边删当前 key，否则 get_next_key 可能从头重扫。
+    for (unsigned int i = 0; i < expired_count; ++i) {
+        struct mem_previous *old = &previous[expired[i]];
+        if (bpf_map_delete_elem(fd, &old->key) && errno != ENOENT)
+            goto done;
+        *old = (struct mem_previous){0};
+        ++reclaimed;
+    }
+    result = 0;
 done:
     free(values); return result;
 }
@@ -301,18 +336,21 @@ static void emit_health(struct bpf_object *obj)
 {
     struct bpf_map *data = bpf_object__find_map_by_name(obj, ".bss");
     __u32 zero = 0;
-    __u64 counters[2];
+    struct mem_health counters = {};
+
 
     if (!data)
-        data = bpf_object__find_map_by_name(obj, ".data");
-    if (!data)
         return;                    // 两个段都没有（不应发生）：不输出，不编造 0
-    if (bpf_map_lookup_elem(bpf_map__fd(data), &zero, counters))
+    if (bpf_map_lookup_elem(bpf_map__fd(data), &zero, &counters))
         return;
     printf("{\"scene\":\"mem\",\"type\":\"health\","
            "\"ringbuf_dropped\":%llu,\"tracking_failures\":%llu,"
-           "\"aggregation_dropped\":%llu}\n",
-           counters[1], counters[0], aggregation_dropped);
+           "\"aggregation_dropped\":%llu,\"totals_failures\":%llu,"
+           "\"totals_full\":%llu,\"mmap_tracking_failures\":%llu,"
+           "\"reclaimed_instances\":%llu}\n",
+           counters.ringbuf_dropped, counters.totals_failed + counters.mmap_failed,
+           aggregation_dropped, counters.totals_failed, counters.totals_full,
+           counters.mmap_failed, reclaimed);
 }
 
 int main(int argc, char **argv)
@@ -366,6 +404,12 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    map = bpf_object__find_map_by_name(obj, ".bss");
+    if (!map || bpf_map__value_size(map) != sizeof(struct mem_health)) {
+        fprintf(stderr, "[错误] mem_pressure.bpf.o 健康计数布局不匹配，请重新构建\n");
+        err = 1;
+        goto cleanup;
+    }
     set_rodata(obj, pid_filter, (unsigned int)getpid());
 
     // fentry/fexit out_of_memory 依赖 BTF 跟踪点：内核不支持时降级（OOM scope=unknown，不伪造）
@@ -432,6 +476,7 @@ int main(int argc, char **argv)
     // ③ poll：按单调时钟等待下一窗口，避免整秒截断和轮询累积漂移
     begin_ns = window_start_ns = mono_ns();
     iso_timestamp(win_start, sizeof(win_start));
+    bool failed = false;
     while (!exiting) {
         uint64_t now;
         uint64_t elapsed = mono_ns() - window_start_ns;
@@ -448,15 +493,15 @@ int main(int argc, char **argv)
             // 任何历史丢失都可能污染未完成配对：保守抑制本次运行余下的阈值告警
             struct bpf_map *bss = bpf_object__find_map_by_name(obj, ".bss");
             __u32 zero = 0;
-            __u64 counters[2] = {};
-            bool incomplete = aggregation_dropped > 0;
-            if (bss && !bpf_map_lookup_elem(bpf_map__fd(bss), &zero, counters))
-                incomplete = counters[0] || counters[1] || aggregation_dropped;
+            struct mem_health counters = {};
+            bool incomplete = true;
+            if (bss && !bpf_map_lookup_elem(bpf_map__fd(bss), &zero, &counters))
+                incomplete = counters.totals_failed || counters.mmap_failed || counters.ringbuf_dropped || aggregation_dropped;
             now_ns = now;
             iso_timestamp(win_end, sizeof(win_end));
             if (emit_window(obj, seconds, incomplete)) {
                 fprintf(stderr, "[错误] 读取 mem counts map 失败: %s\n", strerror(errno));
-                err = 1;
+                failed = true;
                 break;
             }
             if (duration_sec > 0 && (now - begin_ns) / 1000000000ULL >= (uint64_t)duration_sec)
@@ -468,7 +513,8 @@ int main(int argc, char **argv)
 
     // ④ 退出前收尾：health 行（契约 v1.2 附属行）
     emit_health(obj);
-    err = 0;
+    if (!failed && err >= 0) err = 0;
+    else err = -1;
 
 cleanup:
     ring_buffer__free(rb);
@@ -476,5 +522,5 @@ cleanup:
         bpf_link__destroy(links[i]);
     bpf_object__close(obj);
     /* ring_buffer__poll 返回"消费事件数"（≥0）或负错误码；只有负值才是失败 */
-    return err < 0 ? 1 : 0;
+    return err != 0;
 }

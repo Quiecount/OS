@@ -1,0 +1,281 @@
+{
+  "profile": "smoke",
+  "started_at": "2026-12-23T01:12:07.327445+00:00",
+  "finished_at": "2026-12-23T01:13:05.761934+00:00",
+  "kernel": "6.6.0-145.0.13.139.oe2403.x86_64",
+  "cpus": 4,
+  "cases": [
+    {
+      "label": "count-getpid-1-10000",
+      "seconds": 2,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 20000,
+      "count_checks": [
+        {
+          "id": 39,
+          "expected": 20000,
+          "measured": 20000,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-getpid-4-10000",
+      "seconds": 2,
+      "threads": 4,
+      "rate": 10000,
+      "calls": 20096,
+      "count_checks": [
+        {
+          "id": 39,
+          "expected": 20096,
+          "measured": 20094,
+          "error_percent": 0.009952229299363057,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-getpid-8-10000",
+      "seconds": 2,
+      "threads": 8,
+      "rate": 10000,
+      "calls": 20224,
+      "count_checks": [
+        {
+          "id": 39,
+          "expected": 20224,
+          "measured": 20224,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-stat-1-10000",
+      "seconds": 2,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 20000,
+      "count_checks": [
+        {
+          "id": 262,
+          "expected": 20000,
+          "measured": 20000,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-stat-4-10000",
+      "seconds": 2,
+      "threads": 4,
+      "rate": 10000,
+      "calls": 20096,
+      "count_checks": [
+        {
+          "id": 262,
+          "expected": 20096,
+          "measured": 20096,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-stat-8-10000",
+      "seconds": 2,
+      "threads": 8,
+      "rate": 10000,
+      "calls": 20224,
+      "count_checks": [
+        {
+          "id": 262,
+          "expected": 20224,
+          "measured": 20224,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-open-1-10000",
+      "seconds": 2,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 20000,
+      "count_checks": [
+        {
+          "id": 257,
+          "expected": 20000,
+          "measured": 20000,
+          "error_percent": 0.0,
+          "target_met": true
+        },
+        {
+          "id": 3,
+          "expected": 20000,
+          "measured": 20000,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-open-4-10000",
+      "seconds": 2,
+      "threads": 4,
+      "rate": 10000,
+      "calls": 20096,
+      "count_checks": [
+        {
+          "id": 257,
+          "expected": 20096,
+          "measured": 20096,
+          "error_percent": 0.0,
+          "target_met": true
+        },
+        {
+          "id": 3,
+          "expected": 20096,
+          "measured": 20096,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "count-open-8-10000",
+      "seconds": 2,
+      "threads": 8,
+      "rate": 10000,
+      "calls": 20224,
+      "count_checks": [
+        {
+          "id": 257,
+          "expected": 20224,
+          "measured": 20224,
+          "error_percent": 0.0,
+          "target_met": true
+        },
+        {
+          "id": 3,
+          "expected": 20224,
+          "measured": 20224,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "execution": "passed"
+    },
+    {
+      "label": "latency-getpid",
+      "seconds": 4,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 40000,
+      "count_checks": [
+        {
+          "id": 39,
+          "expected": 40000,
+          "measured": 39984,
+          "error_percent": 0.04,
+          "target_met": true
+        }
+      ],
+      "syscall_latency": {
+        "mean_us": 0.6660658763505402,
+        "reference_mean_us": 0.78166895,
+        "mean_target_met": true,
+        "p99_upper_us": 3.583,
+        "reference_p99_us": 4.117,
+        "p99_target_met": true,
+        "sample_count_difference": -16
+      },
+      "execution": "passed"
+    },
+    {
+      "label": "latency-stat",
+      "seconds": 4,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 40000,
+      "count_checks": [
+        {
+          "id": 262,
+          "expected": 40000,
+          "measured": 40000,
+          "error_percent": 0.0,
+          "target_met": true
+        }
+      ],
+      "syscall_latency": {
+        "mean_us": 3.0796167999999997,
+        "reference_mean_us": 3.25020795,
+        "mean_target_met": true,
+        "p99_upper_us": 14.335,
+        "reference_p99_us": 14.287,
+        "p99_target_met": true,
+        "sample_count_difference": 0
+      },
+      "execution": "passed"
+    },
+    {
+      "label": "latency-read",
+      "seconds": 4,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 192,
+      "syscall_latency": {
+        "mean_us": 20910.712880208335,
+        "reference_mean_us": 20913.0783125,
+        "mean_target_met": true,
+        "p99_upper_us": 27262.975,
+        "reference_p99_us": 26829.581,
+        "p99_target_met": true,
+        "sample_count_difference": 0
+      },
+      "execution": "passed"
+    },
+    {
+      "label": "latency-sleep",
+      "seconds": 4,
+      "threads": 1,
+      "rate": 10000,
+      "calls": 193,
+      "syscall_latency": {
+        "mean_us": 20785.615974093264,
+        "reference_mean_us": 20788.05944041451,
+        "mean_target_met": true,
+        "p99_upper_us": 23068.671,
+        "reference_p99_us": 22793.774,
+        "p99_target_met": true,
+        "sample_count_difference": 0
+      },
+      "execution": "passed"
+    }
+  ],
+  "identity_mode": "time-slice",
+  "binary_sha256": {
+    "syscall_hotspot": "ed2695621ded3e8c423d980dc04939747f318195513d72a7073a9e9108f5d11e",
+    "quality-reference": "16ac82cf48780ea126313dd62f640fe1ec9b153ea87d69497c28d898128e3704",
+    "quality-workload": "9c7572ade6e80e40c33d22bec1a98060b68059c483f3ccf77a5c713e0e6c21a5"
+  },
+  "source_sha256": {
+    "src/loader/mem_pressure.c": "6f6e758e54c53f1d83f155812406521587584075b68c52872149798864168042",
+    "src/loader/syscall_hotspot.c": "aef4616da5af022f71639d2cf3467f34e84835a7f97408bb6a6a78e0715615fc",
+    "src/probes/mem_pressure.bpf.c": "ddb1835c727fe32c4e80ce0c6b03041288fc9c00cda8877756625936777737e2",
+    "src/probes/syscall_hotspot.bpf.c": "dfddefedeb0bf78b2161816499f0b07747b7581e6f4ce2f13064583300623f83"
+  }
+}

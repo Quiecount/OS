@@ -16,7 +16,10 @@
 #include "events.h"
 char LICENSE[] SEC("license") = "GPL";
 const volatile __u32 target_pid, ignored_pid;
-__u64 tracking_failures, ringbuf_dropped;
+// .bss 与加载器 mem_health 一一对应，区分累计表不足和临时配对失败。
+struct {
+    __u64 totals_failed, ringbuf_dropped, mmap_failed, totals_full;
+} health;
 
 // map 布局（原 stage2.h 内联；key 显式 pad 成员恒置 0，防 hash padding 陷阱）
 #define P2_ROWS 4096
@@ -76,10 +79,15 @@ static __always_inline struct p2_mem_stats *stats(struct p2_process *key)
     key->start_ns = BPF_CORE_READ(task, group_leader, start_boottime);
     s = bpf_map_lookup_elem(&totals, key);
     if (!s) {
-        bpf_map_update_elem(&totals, key, &zero, BPF_NOEXIST);
+        long rc = bpf_map_update_elem(&totals, key, &zero, BPF_NOEXIST);
         s = bpf_map_lookup_elem(&totals, key);
+        if (!s) {
+            __sync_fetch_and_add(&health.totals_failed, 1);
+            // Linux HASH map 达到 max_entries 时返回 -E2BIG。
+            if (rc == -7) __sync_fetch_and_add(&health.totals_full, 1);
+            return 0;
+        }
     }
-    if (!s) { __sync_fetch_and_add(&tracking_failures, 1); return 0; }
     s->c.ts_ns = bpf_ktime_get_ns();
     s->c.pid = key->pid;
     s->c.uid = (__u32)bpf_get_current_uid_gid();
@@ -110,7 +118,7 @@ int mmap_enter(struct trace_event_raw_sys_enter *ctx)
     s->mmap_bytes += ctx->args[1];
     m.process = key; m.length = ctx->args[1];
     if (bpf_map_update_elem(&mmaps, &tid, &m, BPF_ANY))
-        __sync_fetch_and_add(&tracking_failures, 1);
+        __sync_fetch_and_add(&health.mmap_failed, 1);
     return 0;
 }
 
@@ -140,7 +148,7 @@ int BPF_PROG(oom, struct task_struct *task)
     if (target_pid && (__u32)pid != target_pid) return 0;
     struct ev_mem *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
     if (!e) {
-        __sync_fetch_and_add(&ringbuf_dropped, 1);
+        __sync_fetch_and_add(&health.ringbuf_dropped, 1);
         return 0;
     }
     __builtin_memset(e, 0, sizeof(*e));

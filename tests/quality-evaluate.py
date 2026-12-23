@@ -23,7 +23,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--profile", choices=("smoke", "regression", "full"), default="smoke")
 parser.add_argument("--phases", default="count,accuracy,diagnosis,performance,soak")
 parser.add_argument("--alerts", default="SYSCALL_HOTSPOT,SYSCALL_SLOW,CPU_HOG,SCHED_DELAY")
-parser.add_argument("--cached-exit", action="store_true", help="Test the opt-in syscall fast exit identity")
+parser.add_argument("--cached-exit", action="store_true", help="Use the legacy exit-only cache instead of the default time-slice cache")
 parser.add_argument("--require-accuracy", action="store_true", help="Fail exit status on generated accuracy checks exceeding their targets")
 args = parser.parse_args()
 ALERTS = args.alerts.split(",")
@@ -36,7 +36,8 @@ OUT = ROOT / "output/quality" / (dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "
 REPORT = {"profile": args.profile, "kernel": os.uname().release,
           "logical_cpus": os.cpu_count(),
           "started_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-          "targets_are_project_proposals": True, "alerts": ALERTS, "cached_exit": args.cached_exit,
+          "targets_are_project_proposals": True, "alerts": ALERTS, "cached_exit": True,
+          "syscall_identity": "exit-only" if args.cached_exit else "time-slice",
           "cases": [], "phases": {}, "sha256": {}}
 
 

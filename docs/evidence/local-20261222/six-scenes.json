@@ -1,0 +1,46 @@
+{
+  "commit": "879fa18",
+  "date": "2026-12-22",
+  "run": "mixed workload, single VM, 25 s each, fresh PIDs, no AI",
+  "test_plan": "100 positive and 200 control per scene",
+  "counts": {
+    "syscall": {
+      "TN": 200,
+      "TP": 100
+    },
+    "cpu": {
+      "TN": 200,
+      "TP": 100
+    },
+    "io": {
+      "TN": 189,
+      "TP": 53,
+      "FN": 47,
+      "FP": 11
+    },
+    "mem": {
+      "TN": 102,
+      "TP": 41,
+      "invalid": 157
+    },
+    "lock": {
+      "TP": 100,
+      "TN": 200
+    },
+    "net": {
+      "TP": 100,
+      "TN": 200
+    }
+  },
+  "mem": {
+    "unique_metric_instances_at_first_incomplete": 4096,
+    "first_incomplete_monotonic_s": 4565.7993821,
+    "first_missing_trial_zero_based": 143
+  },
+  "rss_kib": {
+    "sample_5s": 44932,
+    "sample_7200s": 45780,
+    "delta": 848,
+    "peak_observed": 45780
+  }
+}
