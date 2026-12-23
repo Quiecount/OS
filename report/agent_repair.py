@@ -13,7 +13,11 @@ from .agent_verify import measure, check_load, evaluate
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {Path("/usr/bin/stress-ng"), Path("/usr/bin/fio"),
            *(ROOT / "build" / name for name in ("syscall_bomb", "lock_bomb", "futex_bomb"))}
-BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+try:
+    BOOT = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+except OSError:
+    # 中心可运行在非 Linux 主机上；该主机上不存在可调整的目标，留空即可。
+    BOOT = ""
 
 
 def identify(target):
