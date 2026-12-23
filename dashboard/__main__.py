@@ -56,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 10
     web_files = {
         "/": ("index.html", "text/html; charset=utf-8"),
+        "/osmedic.svg": ("osmedic.svg", "image/svg+xml"),
         "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
         "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
         "/assistant.js": ("assistant.js", "text/javascript; charset=utf-8"),
@@ -67,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         for key, value in extra:
             self.send_header(key, value)

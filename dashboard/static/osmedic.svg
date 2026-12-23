@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>OSMedic</title>
+  <rect width="64" height="64" rx="16" fill="#ffb26d"/>
+  <path d="M43 43 52 52" stroke="#14342c" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="29" cy="29" r="21" fill="#14342c"/>
+  <path d="M8 32h10l5-13 6 16 6-16 5 13h5" stroke="#ffb26d" stroke-width="4.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="45" cy="32" r="3.75" fill="#fff9ed"/>
+</svg>

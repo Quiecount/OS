@@ -73,7 +73,7 @@ if (readOnly) {
   if (key) sessionStorage.setItem("viewKey", key);
   history.replaceState(null, "", location.pathname);
   byId("viewer-toolbar").hidden = false;
-  document.title = "本机诊断 · OSMedic";
+  document.title = "OSMedic · 本机诊断";
 }
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 });
 const time = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
