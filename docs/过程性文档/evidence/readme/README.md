@@ -1,6 +1,6 @@
 # README 图表数据
 
-从仓库根目录执行 `python3 docs/过程性文档/figures/render_readme.py` 可重新生成流程图和图 6 至图 10。绘图使用 Matplotlib，需安装微软雅黑、思源黑体或 Noto Sans CJK SC 等中文字体。重绘只读取本地记录，不重新注入故障。
+从仓库根目录执行 `python3 docs/过程性文档/figures/render_readme.py` 可重新生成图 6 至图 10 和流程图基础版。README 图 3 使用[带反馈虚线的流程图](../../figures/workflow-feedback.png)，重绘时不会覆盖。绘图使用 Matplotlib，需安装微软雅黑、思源黑体或 Noto Sans CJK SC 等中文字体。重绘只读取本地记录，不重新注入故障。
 
 | 图 | 数据与计算 |
 | --- | --- |
