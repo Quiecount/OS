@@ -50,8 +50,8 @@
 混合负载试验有 157 次内存缺测。P95 增量来自另一组 4 vCPU 虚拟机测试，比较六场景同时采集与关闭观测时的操作耗时。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/dashboard-overview.png" alt="OSMedic 系统诊断总览，六场景事件数、告警分布及最新告警" width="100%"><br>
-  <strong>图 1</strong>　系统诊断总览
+  <a href="docs/过程性文档/figures/dashboard-overview.png"><img src="docs/过程性文档/figures/focus/dashboard-overview.svg" alt="OSMedic 系统诊断总览，本次回放共 93,997 条事件、16 条告警" width="100%"></a><br>
+  <strong>图 1</strong>　系统诊断总览，六个场景共记录 93,997 条事件、16 条告警
 </p>
 
 ## 02 系统架构与运行流程
@@ -109,7 +109,7 @@
 `syscall_bomb`（PID 8081）的 262 号调用峰值达到 **53,295 次/秒**，约为基线的 53.3 倍。定位到调用号后，可以针对这条调用路径检查循环与重试。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/scene-syscall.png" alt="系统调用热点与调用号" width="100%"><br>
+  <a href="docs/过程性文档/figures/scene-syscall.png"><img src="docs/过程性文档/figures/focus/scene-syscall.svg" alt="系统调用热点与调用号" width="100%"></a><br>
   <strong>图 4a</strong>　系统调用热点与调用号
 </p>
 
@@ -117,14 +117,14 @@
 
 探针配对线程唤醒和调度切换，计算任务从就绪到真正运行的等待。加载器用进程 CPU 时间差计算单核占用率，区分持续占用 CPU 和排队等 CPU。
 
-本次就绪等待 P99 的峰值为 **13.63 ms**。同一会话中，PID 8081 的单核占用率峰值达 **90.4%**，连续约 24 秒高于 80%。两条告警是否相关，还需核对运行核心和时间段。
+图 4b 中，`stress-ng-vm`（PID 8085）的就绪等待 P99 峰值为 **13.63 ms**。同一会话的另一条告警显示，`syscall_bomb`（PID 8081）的单核占用率峰值达 **90.4%**，连续约 24 秒高于 80%。两条告警是否相关，还需核对运行核心和时间段。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/scene-cpu.png" alt="就绪队列等待与调度延迟告警" width="100%"><br>
+  <a href="docs/过程性文档/figures/scene-cpu.png"><img src="docs/过程性文档/figures/focus/scene-cpu.svg" alt="就绪队列等待与调度延迟告警" width="100%"></a><br>
   <strong>图 4b</strong>　就绪队列等待与调度延迟告警
 </p>
 
-[同一会话的 CPU 高占用告警与进程启动标识](docs/过程性文档/figures/dashboard-cpu-evidence.png)
+[查看 PID 8081 的高占用告警与进程身份核验](docs/过程性文档/figures/focus/dashboard-cpu-evidence.svg)
 
 ### 3　块 I/O 与异步 I/O
 
@@ -133,7 +133,7 @@
 `aio_demo`（PID 8067）有 27,664 次 AIO 取回记录。内核完成请求后，应用平均又等了 **24.0 ms** 才取回结果。仅看块层服务耗时会漏掉这段等待。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/scene-io.png" alt="块层排队、设备服务与 AIO 取回等待" width="100%"><br>
+  <a href="docs/过程性文档/figures/scene-io.png"><img src="docs/过程性文档/figures/focus/scene-io.svg" alt="块层排队、设备服务与 AIO 取回等待" width="100%"></a><br>
   <strong>图 4c</strong>　块层排队、设备服务与 AIO 取回等待
 </p>
 
@@ -142,7 +142,7 @@
 
 这次回放中，连续 10 个时间窗口都触发了告警。应用可能在等一批结果一起取回，也可能是取结果的线程迟迟没排上 CPU。要区分两种情况，还要查每次取回的请求数和线程就绪时间。排查本机正在发生的 I/O 或内存异常时，可以点击「继续排查」。系统核对进程身份后，会再用约 2 秒读取相关指标。
 
-[查看完整曲线](docs/过程性文档/figures/dashboard-io-latency.png) · [查看规则报告](docs/过程性文档/figures/dashboard-io-evidence.png)
+[查看完整曲线](docs/过程性文档/figures/focus/dashboard-io-latency.svg) · [查看规则报告](docs/过程性文档/figures/focus/dashboard-io-evidence.svg)
 
 另一次实验根据 AIO 上下文和请求标识，把 46,230 个请求各自的提交、完成和取回时间一一对应起来。不限速饱和写入时，提交至内核完成的 P99 为 3.59 ms，完成至取回的 P99 为 18.39 ms。两个分位数可能来自不同请求。为比较同一批慢请求，团队按总耗时筛出最慢的 1%，再分别取各段中位数。
 
@@ -163,7 +163,7 @@
 `stress-ng-vm`（PID 8085）缺页速率峰值为 **32,767 次/秒**，触发持续高缺页告警。仅凭这个峰值，不能认定进程已经被 OOM 终止。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/scene-mem.png" alt="缺页速率与内存压力告警" width="100%"><br>
+  <a href="docs/过程性文档/figures/scene-mem.png"><img src="docs/过程性文档/figures/focus/scene-mem.svg" alt="缺页速率与内存压力告警" width="100%"></a><br>
   <strong>图 4d</strong>　缺页速率与内存压力告警
 </p>
 
@@ -174,7 +174,7 @@
 `lock_bomb`（PID 8083）有 **8 个线程**等待同一把锁。报告中的 **473.4 秒**是各线程等待时间之和，多个线程可以同时等待。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/scene-lock.png" alt="同一锁地址上的等待线程与累计耗时" width="100%"><br>
+  <a href="docs/过程性文档/figures/scene-lock.png"><img src="docs/过程性文档/figures/focus/scene-lock.svg" alt="同一锁地址上的等待线程与累计耗时" width="100%"></a><br>
   <strong>图 4e</strong>　同一锁地址上的等待线程与累计耗时
 </p>
 
@@ -185,7 +185,7 @@ TCP 按 `connect` 进入与返回计时，UDP 将查询发出和接收响应配�
 本机 UDP 测试服务的 **882 次查询平均耗时 410.7 ms**，连续 5 个窗口触发告警。客户端测到的是往返时间，仍需服务端记录才能进一步区分处理和传输耗时。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/scene-net.png" alt="UDP 查询往返与 TCP 建连耗时" width="100%"><br>
+  <a href="docs/过程性文档/figures/scene-net.png"><img src="docs/过程性文档/figures/focus/scene-net.svg" alt="UDP 查询往返与 TCP 建连耗时" width="100%"></a><br>
   <strong>图 4f</strong>　UDP 查询往返与 TCP 建连耗时
 </p>
 
@@ -215,10 +215,10 @@ TCP 按 `connect` 进入与返回计时，UDP 将查询发出和接收响应配�
 | [报告复核](report/llm_review.py) | 规则结论和相关测量证据 | 模型赞同、补充或质疑了哪条判断 |
 | [Agent 问答](report/agent_chat.py) | 用户问题、对话上下文和授权范围内的查询结果 | 每轮工具记录、引用行号和验证建议 |
 
-独立分析先从各场景选取测量字段并分配证据编号，再检查模型引用的编号是否存在、是否属于对应场景。引用不合格的候选项不会出现在报告中。编号可查只能说明找到了对应记录，因果关系仍需验证。
+独立分析先从各场景选取测量字段并分配证据编号，再检查模型引用的编号是否存在、是否属于对应场景。引用不合格的候选项不会出现在报告中。图 5a 中，模型指出两项峰值分别来自 PID 6092 和 PID 4865。用户可以点开红框中的证据编号，核对每项测量对应的进程，再判断两者是否相关。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/dashboard-independent.png" alt="独立分析中的候选原因与证据编号" width="100%"><br>
+  <a href="docs/过程性文档/figures/dashboard-independent.png"><img src="docs/过程性文档/figures/focus/dashboard-independent.svg" alt="独立分析中的候选原因与证据编号" width="100%"></a><br>
   <strong>图 5a</strong>　独立分析中的候选原因与证据编号
 </p>
 
@@ -231,7 +231,7 @@ TCP 按 `connect` 进入与返回计时，UDP 将查询发出和接收响应配�
 Agent 保留对话上下文，追问时按场景、PID 和时间范围重新查证。它通过[查询工具](report/agent_tools.py)读取脱敏字段，返回原始行号和测量值。本例第二轮查询了两次原始测量，依据 E12 和 E26 将约 24 ms 的等待定位到 AIO 取回阶段。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/dashboard-agent.png" alt="Agent 追问、工具记录与测量证据" width="100%"><br>
+  <a href="docs/过程性文档/figures/dashboard-agent.png"><img src="docs/过程性文档/figures/focus/dashboard-agent.svg" alt="Agent 追问、工具记录与测量证据" width="100%"></a><br>
   <strong>图 5b</strong>　Agent 追问、工具记录与测量证据
 </p>
 
@@ -277,10 +277,10 @@ Agent 保留对话上下文，追问时按场景、PID 和时间范围重新查�
 
 在 openEuler 24.03 LTS 虚拟机（4 vCPU、8 GiB 内存）中，六类负载并行运行。每类随机安排 100 次异常试验和 200 次正常对照，每次启动新进程，运行约 25 秒。
 
-1,800 次试验中，1,643 次取得有效测量，157 次内存缺测。按有效试验汇总，异常组检出 **494 / 541（91.31%）**，正常组误报 **11 / 1,102（1.00%）**。这两项衡量规则告警，不代表根因判断准确率。
+1,800 次试验中，1,643 次取得有效测量，157 次内存缺测。按有效试验汇总，异常组检出 **494 / 541（91.31%）**，正常组误报 **11 / 1,102（1.00%）**。这两项衡量规则告警，不代表根因判断准确率。图 6 红框中的 I/O 场景检出率为 **53%**，误报率为 **5.5%**。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/mixed-trials.png" alt="I/O 检出率 53%、误报率 5.5%。其余五类场景在有效试验中全部检出，未观察到误报。" width="100%"><br>
+  <a href="docs/过程性文档/figures/mixed-trials.png"><img src="docs/过程性文档/figures/focus/mixed-trials.svg" alt="I/O 检出率 53%、误报率 5.5%。其余五类场景在有效试验中全部检出，未观察到误报。" width="100%"></a><br>
   <strong>图 6</strong>　六场景检出率与误报率（仅计有效试验）
 </p>
 
@@ -348,10 +348,10 @@ Agent 保留对话上下文，追问时按场景、PID 和时间范围重新查�
 
 在配有 4 个 vCPU 的 VMware 虚拟机上运行 openEuler 24.03 LTS，交替测试关闭服务、面板待机、仅采集 CPU 和六场景同时采集四种情况，每种测 4 轮。
 
-六场景同时采集时，整机 CPU 忙碌率增加 **5.77 个百分点**，每轮操作耗时 P95 平均增加 **0.76 ms**，各进程合计的内存占用峰值（PSS）平均为 **57.98 MiB**。差值按未取整数据计算。
+与关闭服务相比，六场景同时采集时，整机 CPU 忙碌率从 1.63% 升至 **7.39%**，增加 5.77 个百分点。操作耗时 P95 从 5.55 ms 升至 **6.31 ms**，增加 0.76 ms。各进程合计的内存占用峰值（PSS）平均为 **57.98 MiB**。差值按未取整数据计算。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/vm-cost.png" alt="对比关闭服务、面板待机、仅采集 CPU 和六场景并行时的整机 CPU 忙碌率与操作耗时 P95" width="100%"><br>
+  <a href="docs/过程性文档/figures/vm-cost.png"><img src="docs/过程性文档/figures/focus/vm-cost.svg" alt="对比关闭服务、面板待机、仅采集 CPU 和六场景并行时的整机 CPU 忙碌率与操作耗时 P95" width="100%"></a><br>
   <strong>图 7</strong>　四种配置的整机开销，圆点为单轮读数，横条为均值
 </p>
 
@@ -379,7 +379,7 @@ Agent 保留对话上下文，追问时按场景、PID 和时间范围重新查�
 **内存探针**　加载器遍历统计表后统一回收已退出进程的记录，避免遍历时删除当前项导致重复扫描。4,608 个短进程中，能采到数据的进程从 **4,028 个增至 4,608 个**。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/probe-changes.png" alt="左侧为 getpid 吞吐损失，越小越好。右侧为短进程统计覆盖量，越大越好。" width="100%"><br>
+  <a href="docs/过程性文档/figures/probe-changes.png"><img src="docs/过程性文档/figures/focus/probe-changes.svg" alt="左侧为 getpid 吞吐损失，越小越好。右侧为短进程统计覆盖量，越大越好。" width="100%"></a><br>
   <strong>图 8</strong>　系统调用计时优化与内存回收实验
 </p>
 
@@ -423,10 +423,10 @@ P99 取直方图桶上界。CPU 计算测试的三轮结果有升有降，平均
 
 ### 修复后连续采集 8 小时
 
-在本机 openEuler 虚拟机上单独运行六个加载器，未启动网页或模型，也未额外注入故障。**962 个采样点均观察到六个进程运行，最终退出码均为 0**。日志净增 1,650.58 MiB。第 2 小时与第 8 小时的 RSS 合计分别为 44,400 KiB 和 44,408 KiB，相差 8 KiB。
+在本机 openEuler 虚拟机上单独运行六个加载器，未启动网页或模型，也未额外注入故障。**962 个采样点均观察到六个进程运行，最终退出码均为 0**。第 8 小时，六个加载器的 RSS 合计为 **43.37 MiB**（44,408 KiB），比第 2 小时多 8 KiB。8 小时内日志累计净增 **1,650.58 MiB**。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/loaders-8h.png" alt="连续采集 8 小时的常驻内存与日志增长" width="100%"><br>
+  <a href="docs/过程性文档/figures/loaders-8h.png"><img src="docs/过程性文档/figures/focus/loaders-8h.svg" alt="连续采集 8 小时的常驻内存与日志增长" width="100%"></a><br>
   <strong>图 9</strong>　连续采集 8 小时的常驻内存与日志增长
 </p>
 
@@ -470,11 +470,11 @@ P99 取直方图桶上界。CPU 计算测试的三轮结果有升有降，平均
 **应用吞吐量**　两份测试都以各自关闭观测时为基准，取 3 轮均值。OSMedic 仅开启对应探针，eBPF Diagnose 使用自动采集模式。机器、负载和采集内容均不同，图中展示各自的变化幅度。
 
 <p align="center">
-  <img src="docs/过程性文档/figures/compare-throughput.png" alt="两份测试记录中开启观测前后的吞吐量变化" width="100%"><br>
+  <a href="docs/过程性文档/figures/compare-throughput.png"><img src="docs/过程性文档/figures/focus/compare-throughput.svg" alt="两份测试记录中开启观测前后的吞吐量变化" width="100%"></a><br>
   <strong>图 10</strong>　两份测试记录中开启观测前后的吞吐量变化
 </p>
 
-CPU 计算和高频系统调用两项，OSMedic 记录的吞吐损失较小。I/O 和内存两项，OSMedic 的吞吐降幅更大。正值只表示该批试验的吞吐量比关闭观测时高。
+高频系统调用测试中，OSMedic 和 eBPF Diagnose 记录的吞吐量分别下降 **52.33%** 和 **56.31%**。CPU 计算一项，OSMedic 记录的吞吐损失也较小。I/O 和内存两项，OSMedic 的吞吐降幅更大。正值只表示该批试验的吞吐量比关闭观测时高。
 
 <details>
 <summary>查看设计文档表 4-20 中的数值与来源</summary>
@@ -611,6 +611,8 @@ OSMedic/
 ```bash
 python3 docs/过程性文档/figures/render_readme.py
 ```
+
+图中的红框标出正文讨论的读数或诊断依据，点击图片可查看未标注的原图。更新原图后，可在仓库根目录运行 `node docs/过程性文档/figures/focus.cjs` 刷新标注。
 
 [绘图脚本](docs/过程性文档/figures/render_readme.py) · [数据来源与计算方法](docs/过程性文档/evidence/readme/README.md)
 
