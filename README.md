@@ -11,7 +11,7 @@
 <p align="center">
   <a href="dashboard/packaging/OSMedic运行安装包.zip"><strong>下载运行安装包</strong></a> ·
   设计文档<!-- 设计文档链接 --> ·
-  演示视频<!-- 演示视频链接 --> ·
+  <a href="https://pan.baidu.com/s/1X7f1mZr8sRpGsBDALqdaNw?pwd=1111">演示视频</a>（提取码 1111） ·
   答辩 PPT<!-- 答辩PPT链接 -->
 </p>
 
