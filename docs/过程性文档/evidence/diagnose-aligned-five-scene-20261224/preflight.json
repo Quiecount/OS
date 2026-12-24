@@ -1,0 +1,44 @@
+{
+  "status": "ok",
+  "time": "2026-12-24T13:35:32+0800",
+  "euid": 0,
+  "cpu_count": 4,
+  "mem_available_bytes": 7203287040,
+  "scratch": {
+    "mount": "/mnt/ebpf-test",
+    "fstype": "ext4",
+    "image": "/home/osmedic-bench.ext4",
+    "file": "/mnt/ebpf-test/osmedic-fio.data",
+    "file_bytes": 1073741824,
+    "created_mount": false
+  },
+  "memory_cgroup": {
+    "path": "/sys/fs/cgroup/memory/osmedic-bench",
+    "v1": true,
+    "memory.limit_in_bytes": "2147483648",
+    "memory.memsw.limit_in_bytes": "2147483648",
+    "memory.swappiness": "0"
+  },
+  "probe_smoke": {
+    "cpu": {
+      "alive_after_attach": true,
+      "returncode": 0
+    },
+    "syscall": {
+      "alive_after_attach": true,
+      "returncode": 0
+    },
+    "io": {
+      "alive_after_attach": true,
+      "returncode": 0
+    },
+    "memory": {
+      "alive_after_attach": true,
+      "returncode": 0
+    },
+    "lock": {
+      "alive_after_attach": true,
+      "returncode": 0
+    }
+  }
+}

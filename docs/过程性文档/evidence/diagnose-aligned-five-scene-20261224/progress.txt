@@ -1,0 +1,69 @@
+2026-12-24T13:36:25+0800 START scene=cpu pair=1 mode=OFF order=1
+2026-12-24T13:37:50+0800 DONE scene=cpu pair=1 mode=OFF rate=182403.8667 mean_ns=19475.63 p99_ns=139264.00 cpu_busy=89.074 rss_mib=None
+2026-12-24T13:37:50+0800 START scene=cpu pair=1 mode=ON order=2
+2026-12-24T13:39:26+0800 DONE scene=cpu pair=1 mode=ON rate=182332.2000 mean_ns=19489.64 p99_ns=139264.00 cpu_busy=89.237 rss_mib=16.043717447916666
+2026-12-24T13:39:26+0800 START scene=cpu pair=2 mode=ON order=1
+2026-12-24T13:41:01+0800 DONE scene=cpu pair=2 mode=ON rate=182129.3167 mean_ns=19510.35 p99_ns=139264.00 cpu_busy=89.267 rss_mib=16.051822916666666
+2026-12-24T13:41:01+0800 START scene=cpu pair=2 mode=OFF order=2
+2026-12-24T13:42:27+0800 DONE scene=cpu pair=2 mode=OFF rate=182697.0500 mean_ns=19454.87 p99_ns=135168.00 cpu_busy=89.063 rss_mib=None
+2026-12-24T13:42:27+0800 START scene=cpu pair=3 mode=OFF order=1
+2026-12-24T13:43:52+0800 DONE scene=cpu pair=3 mode=OFF rate=182850.3500 mean_ns=19431.74 p99_ns=135168.00 cpu_busy=89.009 rss_mib=None
+2026-12-24T13:43:52+0800 START scene=cpu pair=3 mode=ON order=2
+2026-12-24T13:45:28+0800 DONE scene=cpu pair=3 mode=ON rate=182103.9500 mean_ns=19516.67 p99_ns=135168.00 cpu_busy=89.212 rss_mib=16.086751302083332
+2026-12-24T13:45:28+0800 START scene=syscall pair=1 mode=OFF order=1
+2026-12-24T13:46:53+0800 DONE scene=syscall pair=1 mode=OFF rate=2087957.9333 mean_ns=424.69 p99_ns=576.00 cpu_busy=24.759 rss_mib=None
+2026-12-24T13:46:53+0800 START scene=syscall pair=1 mode=ON order=2
+2026-12-24T13:48:28+0800 DONE scene=syscall pair=1 mode=ON rate=1168780.3500 mean_ns=801.30 p99_ns=1152.00 cpu_busy=24.751 rss_mib=14.92578125
+2026-12-24T13:48:28+0800 START scene=syscall pair=2 mode=ON order=1
+2026-12-24T13:59:04+0800 SKIP scene=cpu pair=1 mode=OFF order=1 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=cpu pair=1 mode=ON order=2 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=cpu pair=2 mode=ON order=1 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=cpu pair=2 mode=OFF order=2 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=cpu pair=3 mode=OFF order=1 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=cpu pair=3 mode=ON order=2 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=syscall pair=1 mode=OFF order=1 (existing result.json)
+2026-12-24T13:59:04+0800 SKIP scene=syscall pair=1 mode=ON order=2 (existing result.json)
+2026-12-24T13:59:04+0800 START scene=syscall pair=2 mode=ON order=1
+2026-12-24T14:00:39+0800 DONE scene=syscall pair=2 mode=ON rate=1143184.6833 mean_ns=819.98 p99_ns=1152.00 cpu_busy=25.081 rss_mib=14.997944078947368
+2026-12-24T14:00:39+0800 START scene=syscall pair=2 mode=OFF order=2
+2026-12-24T14:02:04+0800 DONE scene=syscall pair=2 mode=OFF rate=2102556.6500 mean_ns=421.25 p99_ns=576.00 cpu_busy=24.745 rss_mib=None
+2026-12-24T14:02:04+0800 START scene=syscall pair=3 mode=OFF order=1
+2026-12-24T14:03:29+0800 DONE scene=syscall pair=3 mode=OFF rate=2111693.6500 mean_ns=419.41 p99_ns=576.00 cpu_busy=24.654 rss_mib=None
+2026-12-24T14:03:29+0800 START scene=syscall pair=3 mode=ON order=2
+2026-12-24T14:05:05+0800 DONE scene=syscall pair=3 mode=ON rate=1141223.9667 mean_ns=821.56 p99_ns=1152.00 cpu_busy=24.751 rss_mib=15.13671875
+2026-12-24T14:05:05+0800 START scene=io pair=1 mode=OFF order=1
+2026-12-24T14:06:30+0800 DONE scene=io pair=1 mode=OFF rate=54687.3539 mean_ns=4680186.24 p99_ns=7569408.00 cpu_busy=39.216 rss_mib=None
+2026-12-24T14:06:30+0800 START scene=io pair=1 mode=ON order=2
+2026-12-24T14:08:11+0800 DONE scene=io pair=1 mode=ON rate=22352.1980 mean_ns=11451708.04 p99_ns=10289152.00 cpu_busy=38.624 rss_mib=3.1640625
+2026-12-24T14:08:11+0800 START scene=io pair=2 mode=ON order=1
+2026-12-24T14:09:51+0800 DONE scene=io pair=2 mode=ON rate=22288.1050 mean_ns=11484329.74 p99_ns=10682368.00 cpu_busy=39.191 rss_mib=3.1171875
+2026-12-24T14:09:51+0800 START scene=io pair=2 mode=OFF order=2
+2026-12-24T14:11:19+0800 DONE scene=io pair=2 mode=OFF rate=49011.7246 mean_ns=5222274.61 p99_ns=7897088.00 cpu_busy=40.312 rss_mib=None
+2026-12-24T14:11:19+0800 START scene=io pair=3 mode=OFF order=1
+2026-12-24T14:12:46+0800 DONE scene=io pair=3 mode=OFF rate=52275.7310 mean_ns=4896228.96 p99_ns=7569408.00 cpu_busy=38.979 rss_mib=None
+2026-12-24T14:12:46+0800 START scene=io pair=3 mode=ON order=2
+2026-12-24T14:14:25+0800 DONE scene=io pair=3 mode=ON rate=24281.7017 mean_ns=10541140.34 p99_ns=10158080.00 cpu_busy=39.299 rss_mib=3.1640625
+2026-12-24T14:14:25+0800 START scene=memory pair=1 mode=OFF order=1
+2026-12-24T14:15:56+0800 DONE scene=memory pair=1 mode=OFF rate=188.8500 mean_ns=5294300.18 p99_ns=7733248.00 cpu_busy=25.184 rss_mib=None
+2026-12-24T14:15:56+0800 START scene=memory pair=1 mode=ON order=2
+2026-12-24T14:17:33+0800 DONE scene=memory pair=1 mode=ON rate=184.5833 mean_ns=5416578.55 p99_ns=8388608.00 cpu_busy=25.163 rss_mib=3.21875
+2026-12-24T14:17:33+0800 START scene=memory pair=2 mode=ON order=1
+2026-12-24T14:19:09+0800 DONE scene=memory pair=2 mode=ON rate=189.6500 mean_ns=5272113.55 p99_ns=7340032.00 cpu_busy=25.173 rss_mib=3.171875
+2026-12-24T14:19:09+0800 START scene=memory pair=2 mode=OFF order=2
+2026-12-24T14:20:34+0800 DONE scene=memory pair=2 mode=OFF rate=189.7167 mean_ns=5270541.76 p99_ns=7471104.00 cpu_busy=25.176 rss_mib=None
+2026-12-24T14:20:34+0800 START scene=memory pair=3 mode=OFF order=1
+2026-12-24T14:22:01+0800 DONE scene=memory pair=3 mode=OFF rate=187.7333 mean_ns=5326092.51 p99_ns=7995392.00 cpu_busy=25.136 rss_mib=None
+2026-12-24T14:22:01+0800 START scene=memory pair=3 mode=ON order=2
+2026-12-24T14:23:38+0800 DONE scene=memory pair=3 mode=ON rate=187.6833 mean_ns=5327579.32 p99_ns=7733248.00 cpu_busy=25.216 rss_mib=3.2109375
+2026-12-24T14:23:38+0800 START scene=lock pair=1 mode=OFF order=1
+2026-12-24T14:25:03+0800 DONE scene=lock pair=1 mode=OFF rate=311.1500 mean_ns=23750498.41 p99_ns=44040192.00 cpu_busy=2.621 rss_mib=None
+2026-12-24T14:25:03+0800 START scene=lock pair=1 mode=ON order=2
+2026-12-24T14:26:38+0800 DONE scene=lock pair=1 mode=ON rate=301.6833 mean_ns=24643753.56 p99_ns=44040192.00 cpu_busy=3.666 rss_mib=3.1402994791666665
+2026-12-24T14:26:38+0800 START scene=lock pair=2 mode=ON order=1
+2026-12-24T14:28:14+0800 DONE scene=lock pair=2 mode=ON rate=297.7167 mean_ns=24962169.77 p99_ns=45088768.00 cpu_busy=3.668 rss_mib=3.179427083333333
+2026-12-24T14:28:14+0800 START scene=lock pair=2 mode=OFF order=2
+2026-12-24T14:29:39+0800 DONE scene=lock pair=2 mode=OFF rate=311.6000 mean_ns=23714917.82 p99_ns=44040192.00 cpu_busy=2.411 rss_mib=None
+2026-12-24T14:29:39+0800 START scene=lock pair=3 mode=OFF order=1
+2026-12-24T14:31:05+0800 DONE scene=lock pair=3 mode=OFF rate=316.2500 mean_ns=23416878.66 p99_ns=41943040.00 cpu_busy=2.517 rss_mib=None
+2026-12-24T14:31:05+0800 START scene=lock pair=3 mode=ON order=2
+2026-12-24T14:32:40+0800 DONE scene=lock pair=3 mode=ON rate=304.6000 mean_ns=24414320.15 p99_ns=29360128.00 cpu_busy=3.560 rss_mib=3.12529296875

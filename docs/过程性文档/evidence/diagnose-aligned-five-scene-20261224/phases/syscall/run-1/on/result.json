@@ -1,0 +1,21 @@
+{
+  "scene": "syscall",
+  "on": true,
+  "rate": 1168780.35,
+  "mean_ns": 801.3016328944956,
+  "p99_ns": 1152,
+  "units": 70126821,
+  "duration_seconds": 60,
+  "cpu_busy_pct": 24.751006569188387,
+  "rss_mib": 14.92578125,
+  "rss_peak_mib": 14.92578125,
+  "rss_samples": 118,
+  "cpu_samples": 118,
+  "measure_start_ns": 8358447074885,
+  "measure_end_ns": 8418447074885,
+  "workload_json_size": 12450,
+  "pair": 1,
+  "order": 2,
+  "time": "2026-12-24T13:48:28+0800",
+  "probe_returncode": 0
+}

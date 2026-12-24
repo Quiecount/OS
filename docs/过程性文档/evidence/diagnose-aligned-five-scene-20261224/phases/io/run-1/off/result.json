@@ -1,0 +1,29 @@
+{
+  "scene": "io",
+  "on": false,
+  "rate": 54687.353902,
+  "mean_ns": 4680186.2424390605,
+  "p99_ns": 7569408,
+  "throughput_bytes_per_second": 223999400,
+  "directions": {
+    "read": {
+      "total_ios": 2472156,
+      "mean_latency_ns": 4007442.3550230004,
+      "p99_completion_latency_ns": 6258688
+    },
+    "write": {
+      "total_ios": 1060483,
+      "mean_latency_ns": 6248460.168319,
+      "p99_completion_latency_ns": 7569408
+    }
+  },
+  "cpu_busy_pct": 39.215850542453815,
+  "rss_mib": null,
+  "rss_peak_mib": null,
+  "rss_samples": 0,
+  "cpu_samples": 132,
+  "pair": 1,
+  "order": 1,
+  "time": "2026-12-24T14:06:30+0800",
+  "probe_returncode": null
+}

@@ -1,0 +1,21 @@
+{
+  "scene": "cpu",
+  "on": true,
+  "rate": 182129.31666666668,
+  "mean_ns": 19510.35484594783,
+  "p99_ns": 139264,
+  "units": 10927759,
+  "duration_seconds": 60,
+  "cpu_busy_pct": 89.26695982581224,
+  "rss_mib": 16.051822916666666,
+  "rss_peak_mib": 16.05859375,
+  "rss_samples": 120,
+  "cpu_samples": 120,
+  "measure_start_ns": 7911277479125,
+  "measure_end_ns": 7971277479125,
+  "workload_json_size": 9187,
+  "pair": 2,
+  "order": 1,
+  "time": "2026-12-24T13:41:01+0800",
+  "probe_returncode": 0
+}

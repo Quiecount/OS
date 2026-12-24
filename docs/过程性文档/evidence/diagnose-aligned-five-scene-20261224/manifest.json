@@ -1,0 +1,69 @@
+{
+  "created_at": "2026-12-24T13:35:32+0800",
+  "duration_seconds": 60,
+  "warmup_seconds": 5,
+  "idle_seconds": 20,
+  "loader_duration_seconds": 130,
+  "rounds": 3,
+  "pair_orders": [
+    [
+      "OFF",
+      "ON"
+    ],
+    [
+      "ON",
+      "OFF"
+    ],
+    [
+      "OFF",
+      "ON"
+    ]
+  ],
+  "scenes": [
+    "cpu",
+    "syscall",
+    "io",
+    "memory",
+    "lock"
+  ],
+  "loaders": {
+    "cpu": "cpu_hog",
+    "syscall": "syscall_hotspot",
+    "io": "io_latency",
+    "memory": "mem_pressure",
+    "lock": "lock_contention"
+  },
+  "workloads": {
+    "cpu": "cpu_workload",
+    "syscall": "syscall_workload",
+    "memory": "memory_workload",
+    "lock": "lock_workload",
+    "io": "fio"
+  },
+  "hashes": {
+    "build/cpu_hog": "e9d5bd41a5e8b04b7cc12c4c939a8d0079a216623e9ef78d9ec88982b061dc1c",
+    "build/syscall_hotspot": "4f943c774ead2ba6d8591cbaa6f4b68ffe2b0578b7edf3e26df5d9f8a22a99af",
+    "build/io_latency": "921369d489291d8c8c9857fd345907ae409385b4467dc150c5118628ff12bce9",
+    "build/mem_pressure": "38e44175ef8d57a10cd6234cf289ab34b9a38fe90a398c73bfa097e9102a8fef",
+    "build/lock_contention": "249dabbe20009fd5142647d5d3fcdc2e332a4d3132701245a5791d0bcc52b079",
+    "workloads/cpu_workload": "3209f01c9d0c276af2811a759720655435f748b4020dbd6a2599567c7d8da6fa",
+    "workloads/syscall_workload": "82ff49905b89269436cdb53ad9b27cbfd3bc531e8f64bf5220b124e4128b61c3",
+    "workloads/memory_workload": "3893148812622077be8beb1fa755ac1ba2cb1ea224bc60a6aec2aec5df331d8f",
+    "workloads/lock_workload": "25dc22f05174857b505c1d7a7e30df1f3260dcbde731781b07c0394c57eb31a6"
+  },
+  "scratch": {
+    "mount": "/mnt/ebpf-test",
+    "fstype": "ext4",
+    "image": "/home/osmedic-bench.ext4",
+    "file": "/mnt/ebpf-test/osmedic-fio.data",
+    "file_bytes": 1073741824,
+    "created_mount": false
+  },
+  "memory_cgroup": {
+    "path": "/sys/fs/cgroup/memory/osmedic-bench",
+    "v1": true,
+    "memory.limit_in_bytes": "2147483648",
+    "memory.memsw.limit_in_bytes": "2147483648",
+    "memory.swappiness": "0"
+  }
+}
