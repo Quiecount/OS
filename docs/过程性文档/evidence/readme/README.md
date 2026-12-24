@@ -4,7 +4,7 @@
 
 | 图 | 数据与计算 |
 | --- | --- |
-| 图 6　告警 | 逐行统计 [trials.ndjson](../local-20261222/trials.ndjson)，按场景和轮次检查重复，与[汇总](../local-20261222/six-scenes.json)核对。检出率为 TP / (TP + FN)，误报率为 FP / (FP + TN)。剔除 157 条缺测，未将[单独补测](../probe-retest-20261223/memory-retest.json)并入原试验。 |
+| 图 6　告警 | 逐行统计 [trials.ndjson](../local-20261222/trials.ndjson)，按场景和轮次检查重复，与[汇总](../local-20261222/six-scenes.json)核对。各场景检出率为 TP / (TP + FN)，误报率为 FP / (FP + TN)。末行分别对六个场景的比率取算术平均，最后保留两位小数，得到 92.17% 和 0.92%。剔除 157 条缺测，未将[单独补测](../probe-retest-20261223/memory-retest.json)并入原试验。 |
 | 图 7　整机开销 | [vm-20261220.csv](vm-20261220.csv) 取自 12 月 20 日虚拟机实测归档中的 measured.csv，排除预热后保留 16 行。每种模式各 4 轮，圆点为单轮测量，重叠表示读数接近。横条为各轮指标的算术平均值。 |
 | 图 8　探针优化 | 左图取自[系统调用复测](../probe-retest-20261223/syscall-results.json)，每轮吞吐损失为 1 减去启用与关闭探针的速率之比。右图取自[短进程回收实验](../probe-retest-20261223/memory-turnover.json)，比较 4,608 个子进程中出现统计记录的数量。 |
 | 图 9　连续运行 | [loaders-20261224.csv](loaders-20261224.csv) 保留 962 个采样点。[audit-20261224.json](audit-20261224.json) 记录测试提交、采集时段、退出码、健康计数和逐文件解析结果。 |

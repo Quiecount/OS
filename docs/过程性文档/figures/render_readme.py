@@ -2,6 +2,7 @@
 import csv
 import json
 from collections import Counter, defaultdict
+from io import StringIO
 from pathlib import Path
 from statistics import mean
 
@@ -80,7 +81,10 @@ def workflow():
     save(fig, "workflow")
 
 
-def bars(names, titles, values, filename, limits, colors, fmt, samples=None):
+def bars(names, titles, values, filename, limits, colors, fmt, samples=None, *, show_mean=False):
+    if show_mean:
+        names = [*names, "场景平均"]
+        values = [[*group, mean(group)] for group in values]
     n = len(names)
     fig, axes = plt.subplots(1, 2, figsize=(12, 1.08+.56*n))
     fig.subplots_adjust(left=.14, right=.90, top=1-.57/fig.get_figheight(),
@@ -102,6 +106,21 @@ def bars(names, titles, values, filename, limits, colors, fmt, samples=None):
                            edgecolors=INK, linewidths=1.1, zorder=4, clip_on=False)
             ax.text(1.045, i, fmt(v, j, i), transform=ax.get_yaxis_transform(),
                     ha="left", va="center", weight="bold", fontsize=13, color=INK)
+    if show_mean:
+        axes[0].get_yticklabels()[-1].set_weight("bold")
+        # 根据行数和绘图区定位平均行，保证 README 矢量图与点击放大的 PNG 标注一致。
+        area = axes[0].get_position()
+        row = area.height / n
+        fig.add_artist(FancyBboxPatch((.040, area.y0 + .10*row), .935, .80*row,
+                       transform=fig.transFigure, boxstyle="round,pad=0,rounding_size=.003",
+                       fill=False, edgecolor="#ff4d4f", lw=2.7, zorder=10))
+        focus = OUT / "focus"
+        focus.mkdir(exist_ok=True)
+        with matplotlib.rc_context({"svg.hashsalt": filename, "svg.fonttype": "path"}):
+            svg = StringIO()
+            fig.savefig(svg, format="svg", facecolor="white", metadata={"Date": None})
+            clean = "\n".join(line.rstrip() for line in svg.getvalue().splitlines())
+            (focus / (filename + ".svg")).write_text(clean + "\n", encoding="utf-8")
     save(fig, filename)
 
 
@@ -119,7 +138,8 @@ def detection():
     rates = [[100*counts[k][a]/(counts[k][a]+counts[k][b]) for k in NAMES]
              for a, b in [("TP", "FN"), ("FP", "TN")]]
     bars(list(NAMES.values()), ["异常组检出率（%）", "正常组误报率（%）"], rates,
-         "mixed-trials", [100, 100], [GREEN, ORANGE], lambda v, *_: f"{v:g}%")
+         "mixed-trials", [100, 100], [GREEN, ORANGE],
+         lambda v, j, i: f"{v:.2f}%" if i == len(NAMES) else f"{v:g}%", show_mean=True)
 
 
 def overhead():
