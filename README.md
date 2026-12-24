@@ -24,7 +24,8 @@
   <a href="#06-系统测试与优化">系统测试</a> ·
   <a href="#07-与-ebpf-diagnose-对比">同类对比</a> ·
   <a href="#08-部署与复现">部署</a> ·
-  <a href="#09-源码与开发记录">源码</a>
+  <a href="#09-源码与开发记录">源码</a> ·
+  <a href="#10-演示视频">演示视频</a>
 </p>
 
 ## 01 项目介绍
@@ -674,3 +675,9 @@ python3 docs/过程性文档/figures/render_readme.py
 4. 离线复查上表时，在 JSON 的 `trials` 中找到 `kind=nice`，比较 `measurement.before`、`measurement.after`、`undo.after` 中的 `runq_ms_s` 和 `peer_runq_ms_s`。
 
 </details>
+
+## 10 演示视频
+
+《OS应用开发赛道OSMedic-演示视频》通过百度网盘分享，打开链接并输入提取码后可在线播放或下载。
+
+[演示视频 · 百度网盘](https://pan.baidu.com/s/1X7f1mZr8sRpGsBDALqdaNw?pwd=1111)　提取码：**1111**
