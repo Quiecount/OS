@@ -1,0 +1,83 @@
+{
+  "revision": "58bfebce671caea710a566e11604861331f3f9d6",
+  "start": "2026-12-23T22:22:13.487+08:00",
+  "observation_end": "2026-12-24T06:22:13.490+08:00",
+  "samples": 962,
+  "all_running": 962,
+  "observation_s": 28800.003,
+  "exit_codes": {
+    "syscall_hotspot": 0,
+    "cpu_hog": 0,
+    "io_latency": 0,
+    "mem_pressure": 0,
+    "lock_contention": 0,
+    "net_latency": 0
+  },
+  "rss_sum_kib": {
+    "5": 44772,
+    "7200": 44400,
+    "28800": 44408
+  },
+  "log_growth_bytes": 1730754575,
+  "logs": {
+    "syscall_hotspot": {
+      "rows": 288924,
+      "bad_json": 0,
+      "health": null
+    },
+    "cpu_hog": {
+      "rows": 317066,
+      "bad_json": 0,
+      "health": null
+    },
+    "io_latency": {
+      "rows": 73459,
+      "bad_json": 0,
+      "health": {
+        "scene": "io",
+        "type": "health",
+        "ringbuf_dropped": 0,
+        "tracking_failures": 0,
+        "partial_completions": 0,
+        "requeues": 0,
+        "active_requests": 1,
+        "aio_unmatched": 0,
+        "aio_unreadable": 0,
+        "aio_oversize_batches": 0
+      }
+    },
+    "mem_pressure": {
+      "rows": 1149851,
+      "bad_json": 0,
+      "health": {
+        "scene": "mem",
+        "type": "health",
+        "ringbuf_dropped": 0,
+        "tracking_failures": 0,
+        "aggregation_dropped": 0,
+        "totals_failures": 0,
+        "totals_full": 0,
+        "mmap_tracking_failures": 0,
+        "reclaimed_instances": 4761
+      }
+    },
+    "lock_contention": {
+      "rows": 2366657,
+      "bad_json": 0,
+      "health": {
+        "scene": "lock",
+        "type": "health",
+        "ringbuf_dropped": 0
+      }
+    },
+    "net_latency": {
+      "rows": 1933,
+      "bad_json": 0,
+      "health": {
+        "scene": "net",
+        "type": "health",
+        "ringbuf_dropped": 0
+      }
+    }
+  }
+}
