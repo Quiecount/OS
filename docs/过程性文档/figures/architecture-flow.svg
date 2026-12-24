@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="628" viewBox="0 0 960 628" stroke-linejoin="round" font-family="Microsoft YaHei, Noto Sans CJK SC, PingFang SC, sans-serif">
+<title>OSMedic 系统架构与数据流</title>
+<desc>每台 openEuler 主机用 eBPF 探针记录六类事件。C 与 libbpf 加载器按场景生成 JSONL。Python 诊断中心按设备和会话保存数据。规则诊断、独立分析与授权问答分别提供告警和证据。网页面板区分主机管理与接入端本机查看权限。</desc>
+<rect x="0" y="0" width="960" height="628" fill="#fff" rx="0" stroke="none" stroke-width="1.35"></rect>
+<g id="ebpf-collection">
+<rect x="12" y="23" width="936" height="158" fill="#fff" rx="8" stroke="#10151a" stroke-width="1.5" stroke-dasharray="8 5"></rect>
+<rect x="25" y="6" width="466" height="33" fill="#fff" rx="0" stroke="none" stroke-width="1.35"></rect>
+<text x="33" y="27.82" font-size="19.5" font-weight="700" fill="#10151a" text-anchor="start">采集端 · 每台 openEuler 主机的内核态 eBPF 探针</text>
+<rect x="30" y="48" width="140" height="60" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="100" y="71.8" font-size="18" font-weight="700" fill="#10151a" text-anchor="middle">系统调用</text>
+<text x="100" y="97.78" font-size="16.5" font-weight="400" fill="#566473" text-anchor="middle">入口与出口</text>
+<path d="M100 108V124" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M100 129l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="182" y="48" width="140" height="60" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="252" y="71.8" font-size="18" font-weight="700" fill="#10151a" text-anchor="middle">CPU 调度</text>
+<text x="252" y="97.78" font-size="16.5" font-weight="400" fill="#566473" text-anchor="middle">唤醒与切换</text>
+<path d="M252 108V124" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M252 129l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="334" y="48" width="140" height="60" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="404" y="71.8" font-size="18" font-weight="700" fill="#10151a" text-anchor="middle">块 I/O 与 AIO</text>
+<text x="404" y="97.78" font-size="16.5" font-weight="400" fill="#566473" text-anchor="middle">下发与完成</text>
+<path d="M404 108V124" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M404 129l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="486" y="48" width="140" height="60" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="556" y="71.8" font-size="18" font-weight="700" fill="#10151a" text-anchor="middle">内存与 OOM</text>
+<text x="556" y="97.78" font-size="16.5" font-weight="400" fill="#566473" text-anchor="middle">缺页与映射</text>
+<path d="M556 108V124" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M556 129l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="638" y="48" width="140" height="60" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="708" y="71.8" font-size="18" font-weight="700" fill="#10151a" text-anchor="middle">锁竞争</text>
+<text x="708" y="97.78" font-size="16.5" font-weight="400" fill="#566473" text-anchor="middle">等待与唤醒</text>
+<path d="M708 108V124" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M708 129l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="790" y="48" width="140" height="60" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="860" y="71.8" font-size="18" font-weight="700" fill="#10151a" text-anchor="middle">网络服务</text>
+<text x="860" y="97.78" font-size="16.5" font-weight="400" fill="#566473" text-anchor="middle">请求与响应</text>
+<path d="M860 108V124" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M860 129l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="30" y="129" width="900" height="39" fill="#deedfb" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="219" y="154.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">内核映射表 · 累计计数与配对状态</text>
+<g transform="translate(435 148) scale(1.02) translate(-401 -125)">
+<rect x="369" y="118" width="12" height="14" rx="0" fill="#eee6f8" stroke="#10151a" stroke-width="0.9"></rect>
+<rect x="382" y="118" width="12" height="14" rx="0" fill="#ffffff" stroke="#10151a" stroke-width="0.9"></rect>
+<rect x="395" y="118" width="12" height="14" rx="0" fill="#eee6f8" stroke="#10151a" stroke-width="0.9"></rect>
+<rect x="408" y="118" width="12" height="14" rx="0" fill="#ffffff" stroke="#10151a" stroke-width="0.9"></rect>
+<rect x="421" y="118" width="12" height="14" rx="0" fill="#eee6f8" stroke="#10151a" stroke-width="0.9"></rect>
+</g>
+<text x="675" y="154.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">环形缓冲区 · 逐事件输出</text>
+<g transform="translate(867 148) scale(0.99) translate(-780 -125)">
+<ellipse cx="792.0" cy="125.0" rx="3.3" ry="3.3" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="788.4852813742385" cy="132.07106781186548" rx="3.3" ry="3.3" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="780.0" cy="135.0" rx="3.3" ry="3.3" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="771.5147186257615" cy="132.07106781186548" rx="3.3" ry="3.3" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="768.0" cy="125.0" rx="3.3" ry="3.3" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="771.5147186257615" cy="117.92893218813452" rx="3.3" ry="3.3" fill="#ffffff" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="780.0" cy="115.0" rx="3.3" ry="3.3" fill="#ffffff" stroke="#10151a" stroke-width="0.8"></ellipse>
+<ellipse cx="788.4852813742385" cy="117.92893218813452" rx="3.3" ry="3.3" fill="#ffffff" stroke="#10151a" stroke-width="0.8"></ellipse>
+</g>
+</g>
+<g id="user-space">
+<path d="M152 168v20h-6l10 11 10-11h-6v-20z" stroke="#10151a" stroke-width="1.5" fill="#deedfb"></path>
+<rect x="12" y="199" width="288" height="80" fill="#f3f5f7" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<g transform="translate(53 239) scale(1.03) translate(-39.5 -224.5)">
+<polyline points="27.83,203.00 27.83,246.00 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="18.00,212.83 61.00,212.83 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="33.67,203.00 33.67,246.00 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="18.00,218.67 61.00,218.67 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="39.50,203.00 39.50,246.00 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="18.00,224.50 61.00,224.50 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="45.33,203.00 45.33,246.00 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="18.00,230.33 61.00,230.33 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="51.17,203.00 51.17,246.00 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<polyline points="18.00,236.17 61.00,236.17 " fill="none" stroke="#10151a" stroke-width="1.7"></polyline>
+<rect x="22" y="207" width="35" height="35" rx="3" fill="#deedfb" stroke="#10151a" stroke-width="1.7"></rect>
+<rect x="28" y="213" width="23" height="23" rx="0" fill="#ffffff" stroke="#10151a" stroke-width="1.25"></rect>
+<rect x="31.0" y="216.0" width="7.0" height="7.0" rx="0" fill="#eee6f8" stroke="#10151a" stroke-width="0.8"></rect>
+<rect x="31.0" y="225.5" width="7.0" height="7.0" rx="0" fill="#e3f1d7" stroke="#10151a" stroke-width="0.8"></rect>
+<rect x="40.5" y="216.0" width="7.0" height="7.0" rx="0" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></rect>
+<rect x="40.5" y="225.5" width="7.0" height="7.0" rx="0" fill="#deedfb" stroke="#10151a" stroke-width="0.8"></rect>
+</g>
+<text x="187" y="229.82" font-size="19.5" font-weight="700" fill="#10151a" text-anchor="middle">C 与 libbpf 加载器</text>
+<text x="187" y="259.95" font-size="17" font-weight="400" fill="#10151a" text-anchor="middle">合并记录，按场景输出</text>
+<path d="M300 235h29v-5l10 9-10 9v-5h-29z" stroke="#10151a" stroke-width="1.5" fill="#deedfb"></path>
+<rect x="339" y="199" width="282" height="80" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<g transform="translate(376 239) scale(0.96) translate(-309.5 -224.5)">
+<rect x="297" y="202" width="33" height="37" rx="0" fill="#ffffff" stroke="#10151a" stroke-width="1.2"></rect>
+<rect x="293" y="206" width="33" height="37" rx="0" fill="#ffffff" stroke="#10151a" stroke-width="1.2"></rect>
+<rect x="289" y="210" width="33" height="37" rx="0" fill="#ffffff" stroke="#10151a" stroke-width="1.2"></rect>
+<polyline points="294.00,218.00 317.00,218.00 " fill="none" stroke="#566473" stroke-width="1.35"></polyline>
+<polyline points="294.00,225.00 317.00,225.00 " fill="none" stroke="#566473" stroke-width="1.35"></polyline>
+<polyline points="294.00,232.00 312.00,232.00 " fill="none" stroke="#566473" stroke-width="1.35"></polyline>
+</g>
+<text x="509" y="229.82" font-size="19.5" font-weight="700" fill="#10151a" text-anchor="middle">JSONL 记录流</text>
+<text x="509" y="259.77" font-size="16.5" font-weight="400" fill="#10151a" text-anchor="middle">测量、告警与采集状态</text>
+<path d="M621 235h29v-5l10 9-10 9v-5h-29z" stroke="#10151a" stroke-width="1.5" fill="#deedfb"></path>
+<rect x="660" y="199" width="288" height="80" fill="#fff" rx="0" stroke="#10151a" stroke-width="1.35"></rect>
+<g transform="translate(699 239) scale(0.96) translate(-615 -224)">
+<ellipse cx="615.0" cy="242.0" rx="20.0" ry="5" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<rect x="595" y="230.0" width="40" height="12.0" rx="0" fill="#e3f1d7" stroke="none" stroke-width="1.25"></rect>
+<polyline points="595.00,230.00 595.00,242.00 635.00,242.00 " fill="none" stroke="none" stroke-width="1.3"></polyline>
+<polyline points="595.00,230.00 595.00,242.00 " fill="none" stroke="#10151a" stroke-width="1.3"></polyline>
+<polyline points="635.00,230.00 635.00,242.00 " fill="none" stroke="#10151a" stroke-width="1.3"></polyline>
+<ellipse cx="628" cy="241.0" rx="1.4" ry="1.4" fill="#10151a" stroke="none" stroke-width="1.2"></ellipse>
+<ellipse cx="615.0" cy="230.0" rx="20.0" ry="5" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="615.0" cy="230.0" rx="20.0" ry="5" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<rect x="595" y="218.0" width="40" height="12.0" rx="0" fill="#e3f1d7" stroke="none" stroke-width="1.25"></rect>
+<polyline points="595.00,218.00 595.00,230.00 635.00,230.00 " fill="none" stroke="none" stroke-width="1.3"></polyline>
+<polyline points="595.00,218.00 595.00,230.00 " fill="none" stroke="#10151a" stroke-width="1.3"></polyline>
+<polyline points="635.00,218.00 635.00,230.00 " fill="none" stroke="#10151a" stroke-width="1.3"></polyline>
+<ellipse cx="628" cy="229.0" rx="1.4" ry="1.4" fill="#10151a" stroke="none" stroke-width="1.2"></ellipse>
+<ellipse cx="615.0" cy="218.0" rx="20.0" ry="5" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="615.0" cy="218.0" rx="20.0" ry="5" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<rect x="595" y="206.0" width="40" height="12.0" rx="0" fill="#e3f1d7" stroke="none" stroke-width="1.25"></rect>
+<polyline points="595.00,206.00 595.00,218.00 635.00,218.00 " fill="none" stroke="none" stroke-width="1.3"></polyline>
+<polyline points="595.00,206.00 595.00,218.00 " fill="none" stroke="#10151a" stroke-width="1.3"></polyline>
+<polyline points="635.00,206.00 635.00,218.00 " fill="none" stroke="#10151a" stroke-width="1.3"></polyline>
+<ellipse cx="628" cy="217.0" rx="1.4" ry="1.4" fill="#10151a" stroke="none" stroke-width="1.2"></ellipse>
+<ellipse cx="615.0" cy="206.0" rx="20.0" ry="5" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+</g>
+<text x="834" y="229.47" font-size="18.5" font-weight="700" fill="#10151a" text-anchor="middle">采集数据接入</text>
+<text x="834" y="259.43" font-size="15.5" font-weight="400" fill="#10151a" text-anchor="middle">本机读取或 HTTPS 分批上传</text>
+<path d="M804 279V297" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M804 302l-3.7 -8h7.4z" fill="#10151a"></path>
+</g>
+<g id="diagnosis-center">
+<rect x="12" y="302" width="936" height="49" fill="#deedfb" rx="4" stroke="#10151a" stroke-width="1.35"></rect>
+<text x="152" y="333" font-size="20" font-weight="700" fill="#10151a" text-anchor="middle">诊断中心 · Python</text>
+<path d="M282 312V341" stroke="#10151a" stroke-width="1.1" fill="none"></path>
+<text x="612" y="332.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">按设备和会话保存原始记录，核对批次偏移和采集完整性</text>
+<path d="M480 351V368M156 368H804" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M156 368V382" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M156 387l-3.7 -8h7.4z" fill="#10151a"></path>
+<path d="M480 368V382" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M480 387l-3.7 -8h7.4z" fill="#10151a"></path>
+<path d="M804 368V382" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M804 387l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="12" y="387" width="288" height="117" fill="#fff" rx="7" stroke="#10151a" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+<rect x="22" y="397" width="268" height="44" fill="#e3f1d7" rx="0" stroke="none" stroke-width="1.35"></rect>
+<g transform="translate(57 419) scale(1) translate(-48 -345)">
+<polyline points="53.00,350.00 66.00,363.00 " fill="none" stroke="#10151a" stroke-width="5"></polyline>
+<ellipse cx="45" cy="342" rx="14" ry="14" fill="#ffffff" stroke="#10151a" stroke-width="2"></ellipse>
+<rect x="37" y="344" width="4" height="4" rx="0" fill="#deedfb" stroke="#10151a" stroke-width="0.8"></rect>
+<rect x="43" y="340" width="4" height="8" rx="0" fill="#ffebc9" stroke="#10151a" stroke-width="0.8"></rect>
+<rect x="49" y="336" width="4" height="12" rx="0" fill="#e3f1d7" stroke="#10151a" stroke-width="0.8"></rect>
+</g>
+<text x="184" y="424.82" font-size="19.5" font-weight="700" fill="#10151a" text-anchor="middle">本地规则诊断</text>
+<text x="156" y="463.6" font-size="16" font-weight="400" fill="#10151a" text-anchor="middle">按对象和时间窗汇总，判断是否超限</text>
+<text x="156" y="491.95" font-size="17" font-weight="700" fill="#10151a" text-anchor="middle">输出告警和触发依据</text>
+<path d="M156 504V523" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M156 528l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="336" y="387" width="288" height="117" fill="#fff" rx="7" stroke="#10151a" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+<rect x="346" y="397" width="268" height="44" fill="#eee6f8" rx="0" stroke="none" stroke-width="1.35"></rect>
+<g transform="translate(381 419) scale(0.89) translate(-337 -344)">
+<polyline points="315.00,332.00 337.00,327.00 359.00,332.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,332.00 337.00,344.00 359.00,332.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,332.00 337.00,361.00 359.00,332.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,344.00 337.00,327.00 359.00,344.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,344.00 337.00,344.00 359.00,344.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,344.00 337.00,361.00 359.00,344.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,356.00 337.00,327.00 359.00,356.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,356.00 337.00,344.00 359.00,356.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<polyline points="315.00,356.00 337.00,361.00 359.00,356.00 " fill="none" stroke="#566473" stroke-width="0.95"></polyline>
+<ellipse cx="315" cy="332" rx="4.6" ry="4.6" fill="#deedfb" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="315" cy="344" rx="4.6" ry="4.6" fill="#deedfb" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="315" cy="356" rx="4.6" ry="4.6" fill="#deedfb" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="337" cy="327" rx="4.6" ry="4.6" fill="#eee6f8" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="337" cy="344" rx="4.6" ry="4.6" fill="#eee6f8" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="337" cy="361" rx="4.6" ry="4.6" fill="#eee6f8" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="359" cy="332" rx="4.6" ry="4.6" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="359" cy="344" rx="4.6" ry="4.6" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+<ellipse cx="359" cy="356" rx="4.6" ry="4.6" fill="#e3f1d7" stroke="#10151a" stroke-width="1.2"></ellipse>
+</g>
+<text x="508" y="424.48" font-size="18.5" font-weight="700" fill="#10151a" text-anchor="middle">AI 独立分析（可选）</text>
+<text x="480" y="463.6" font-size="16" font-weight="400" fill="#10151a" text-anchor="middle">分析筛选后的测量摘要</text>
+<text x="480" y="491.95" font-size="17" font-weight="700" fill="#10151a" text-anchor="middle">给出根因推测和证据引用</text>
+<path d="M480 504V523" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M480 528l-3.7 -8h7.4z" fill="#10151a"></path>
+<rect x="660" y="387" width="288" height="117" fill="#fff" rx="7" stroke="#10151a" stroke-width="1.4" stroke-dasharray="6 4"></rect>
+<rect x="670" y="397" width="268" height="44" fill="#ffebc9" rx="0" stroke="none" stroke-width="1.35"></rect>
+<g transform="translate(705 419) scale(1.06) translate(-619 -345)">
+<rect x="600" y="330" width="38" height="23" rx="4" fill="#ffffff" stroke="#10151a" stroke-width="1.4"></rect>
+<polygon points="607.00,352.00 607.00,360.00 617.00,352.00 " fill="#ffffff" stroke="#10151a" stroke-width="1.3"></polygon>
+</g>
+<circle cx="696" cy="415" r="2.5" fill="#10151a"></circle>
+<circle cx="705" cy="415" r="2.5" fill="#10151a"></circle>
+<circle cx="714" cy="415" r="2.5" fill="#10151a"></circle>
+<text x="832" y="424.82" font-size="19.5" font-weight="700" fill="#10151a" text-anchor="middle">Agent 授权问答</text>
+<text x="804" y="463.6" font-size="16" font-weight="400" fill="#10151a" text-anchor="middle">按会话权限查询原始证据</text>
+<text x="804" y="491.95" font-size="17" font-weight="700" fill="#10151a" text-anchor="middle">保留每轮查询和答复</text>
+<path d="M804 504V523" stroke="#10151a" stroke-width="1.5" fill="none"></path>
+<path d="M804 528l-3.7 -8h7.4z" fill="#10151a"></path>
+</g>
+<g id="web-panel">
+<rect x="12" y="528" width="936" height="88" fill="#fff" rx="5" stroke="#10151a" stroke-width="1.5"></rect>
+<path d="M12 571H948 M480 571V616" stroke="#10151a" stroke-width="1.2" fill="none"></path>
+<text x="95" y="556" font-size="20" font-weight="700" fill="#10151a" text-anchor="middle">网页面板</text>
+<text x="307" y="555.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">实时趋势</text>
+<path d="M392 541v18" stroke="#10151a" stroke-width="1.1" fill="none"></path>
+<text x="477" y="555.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">告警与根因</text>
+<path d="M562 541v18" stroke="#10151a" stroke-width="1.1" fill="none"></path>
+<text x="647" y="555.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">证据回查</text>
+<path d="M732 541v18" stroke="#10151a" stroke-width="1.1" fill="none"></path>
+<text x="817" y="555.13" font-size="17.5" font-weight="700" fill="#10151a" text-anchor="middle">多轮问答</text>
+<text x="73" y="599.65" font-size="19" font-weight="700" fill="#10151a" text-anchor="middle">中心端</text>
+<text x="282" y="598.95" font-size="17" font-weight="400" fill="#10151a" text-anchor="middle">批量启停采集、管理授权、对比诊断</text>
+<text x="538" y="599.65" font-size="19" font-weight="700" fill="#10151a" text-anchor="middle">接入端</text>
+<text x="755" y="598.95" font-size="17" font-weight="400" fill="#10151a" text-anchor="middle">仅查看本机记录，获授权后可问答</text>
+</g>
+</svg>
