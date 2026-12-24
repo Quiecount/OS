@@ -12,7 +12,7 @@
   <a href="dashboard/packaging/OSMedic运行安装包.zip"><strong>下载运行安装包</strong></a> ·
   <a href="https://gitlab.eduxiji.net/T2026103369913109/project3331747-425741/-/blob/main/docs/OSMedic-太卡了先生-项目设计文档.pdf">设计文档</a> ·
   <a href="https://pan.baidu.com/s/1X7f1mZr8sRpGsBDALqdaNw?pwd=1111">演示视频</a>（提取码 1111） ·
-  答辩 PPT<!-- 答辩PPT链接 -->
+  <a href="https://gitlab.eduxiji.net/T2026103369913109/project3331747-425741/-/blob/main/docs/OSMedic-太卡了先生-项目展示PPT.pptx">答辩 PPT</a>
 </p>
 
 <p align="center">
