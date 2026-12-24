@@ -500,7 +500,7 @@ Windows 用来启动系统和打开网页，eBPF 探针运行在 openEuler 虚�
 
 ### Windows 安装包
 
-主机端和接入端共用同一份安装包，解压后在启动器中选择角色。SHA-256 为 `cbcf7cf7…f302d9a3`（节选）。[查看完整校验值与校验方法](docs/过程性文档/使用指南_多虚拟机采集.md#安装包校验)
+主机端和接入端共用同一份安装包，解压后在启动器中选择角色。SHA-256 为 `ff1fdce4…670ff4e6`（节选）。[查看完整校验值与校验方法](docs/过程性文档/使用指南_多虚拟机采集.md#安装包校验)
 
 1. Windows 安装 OpenSSH，主机端使用管理员权限，虚拟机账号需具备 sudo 权限。
 2. 下载 [OSMedic运行安装包](dashboard/packaging/OSMedic运行安装包.zip)，完整解压后双击 `启动 OSMedic.cmd`。
